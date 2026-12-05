@@ -75,8 +75,8 @@ export default function Fix() {
         <h3><Icon.info /> Quick test emails</h3>
         <p className="hint">Envoyer un test de vérification de pass à une adresse.</p>
         <div style={{ display: "flex", gap: 8 }}>
-          <button className="btn-sm blue" onClick={() => setEmail("demo@ghostpass.test")}>demo@ghostpass.test</button>
-          <button className="btn-sm blue" onClick={() => setEmail("admin@ghostpass.test")}>admin@ghostpass.test</button>
+          <button className="btn-sm blue" onClick={() => setEmail("demo@nonopass.test")}>demo@nonopass.test</button>
+          <button className="btn-sm blue" onClick={() => setEmail("admin@nonopass.test")}>admin@nonopass.test</button>
         </div>
       </div>
     </div>

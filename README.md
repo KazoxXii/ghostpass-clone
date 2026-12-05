@@ -1,8 +1,8 @@
-# GhostPass Clone — Front-end + API
+# NonoPass — Front-end + API
 
 Clone pédagogique de **app.ghostpass.org** (Ghost Pass — Digital Bus Pass / RTC),
 réalisé par analyse du site public : design relevé pixel par pixel et
-cartographie de l'API extraite du bundle JS.
+cartographie de l'API extraite du bundle JS. Interface rebrandée **NonoPass**.
 
 > ⚠️ **Usage pédagogique uniquement.** Ne pas déployer publiquement sous la
 > marque GhostPass/RTC (marques déposées). Aucune donnée réelle n'est collectée.
@@ -25,8 +25,8 @@ Ouvrir **http://localhost:5173/login**
 
 | Rôle | Email | Mot de passe |
 |---|---|---|
-| Utilisateur | `demo@ghostpass.test` | `demo1234` |
-| Admin (back-office) | `admin@ghostpass.test` | `admin1234` |
+| Utilisateur | `demo@nonopass.test` | `demo1234` |
+| Admin (back-office) | `admin@nonopass.test` | `admin1234` |
 
 Le code de vérification 2FA s'affiche à l'écran (mode démo, pas d'envoi email).
 
@@ -68,7 +68,7 @@ ghostpass-clone/
 | Fond page | `#f2f2f2` |
 | Carte | blanc, bordure `2px #0f3b90`, radius `12px` |
 | Bouton principal | `#164194`, radius `8px`, hauteur `44px`, poids `600` |
-| Titre « GhostPass » | `#164194`, `36px`, poids `900` |
+| Titre de marque | `#164194`, `36px`, poids `900` |
 | Labels | `#164194`, `14px`, poids `600` |
 | Inputs | bordure `#e5e7eb`, radius `8px`, hauteur `44px`, `14px` |
 | Police (pages publiques/app) | Stack système : `ui-sans-serif, system-ui, sans-serif, …` |
@@ -206,7 +206,7 @@ complète des différences, pour être clair auprès du client :
 | 2FA | Envoi réel du code (email/SMS) | **Code affiché à l'écran** |
 | Paiement | Stripe réel | Stripe mocké (crédite le compte) |
 | Emails | Vrais envois (reset, codes…) | Aucun envoi |
-| Comptes | Utilisateurs réels | Démo uniquement (`*.ghostpass.test`) |
+| Comptes | Utilisateurs réels | Démo uniquement (`*.nonopass.test`) |
 | Sécurité | Cookies/signatures serveur | Tokens simple en mémoire + localStorage |
 
 ### Usage

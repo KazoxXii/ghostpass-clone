@@ -64,7 +64,7 @@ function AppLayout({ children, title, noNav, hideBack }) {
   return (
     <div className="app">
       <LogoBar />
-      {showTitle && <TitleBar title={title || "GhostPass"} />}
+      {showTitle && <TitleBar title={title || "NonoPass"} />}
       <main className={`content ${noNav ? "" : "with-nav"}`}>{children}</main>
       {!noNav && <BottomNav />}
       {!noNav && <Footer />}
@@ -94,7 +94,7 @@ export default function App() {
   // Restaure la session au chargement
   useEffect(() => {
     (async () => {
-      if (localStorage.getItem("gp_token")) {
+      if (localStorage.getItem("np_token")) {
         try {
           const r = await api.me();
           const s = session.get() || {};
@@ -178,7 +178,7 @@ export default function App() {
     );
   }
 
-  const title = TITLES[loc.pathname] || (loc.pathname.startsWith("/ticket/") ? "Mon billet" : "GhostPass");
+  const title = TITLES[loc.pathname] || (loc.pathname.startsWith("/ticket/") ? "Mon billet" : "NonoPass");
 
   // --- Routes admin ---
   if (loc.pathname.startsWith("/admin")) {

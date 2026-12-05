@@ -22,7 +22,7 @@ export default function Validate() {
   return (
     <div className="val-page">
       <header className="val-header">
-        <span className="val-logo">Ghost<span>Pass</span></span>
+        <span className="val-logo">Nono<span>Pass</span></span>
       </header>
 
       <main className="val-main">

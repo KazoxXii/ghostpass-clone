@@ -1,5 +1,5 @@
 /**
- * GhostPass Clone — API complète (pédagogique)
+ * NonoPass Clone — API complète (pédagogique)
  * Reproduction des endpoints de api2.ghostpass.org
  */
 const express = require("express");
@@ -25,8 +25,8 @@ let nextId = 100;
 const uid = () => ++nextId;
 
 const users = [
-  { id: 1, name: "Utilisateur Démo", email: "demo@ghostpass.test", password: "demo1234", inviteCode: "DEMO2026", role: "user", credits: 500, snapchat: "", photo: null, createdAt: "2026-01-15" },
-  { id: 2, name: "Admin", email: "admin@ghostpass.test", password: "admin1234", inviteCode: "ADMIN2026", role: "admin", credits: 0, snapchat: "", photo: null, createdAt: "2026-01-01" },
+  { id: 1, name: "Utilisateur Démo", email: "demo@nonopass.test", password: "demo1234", inviteCode: "DEMO2026", role: "user", credits: 500, snapchat: "", photo: null, createdAt: "2026-01-15" },
+  { id: 2, name: "Admin", email: "admin@nonopass.test", password: "admin1234", inviteCode: "ADMIN2026", role: "admin", credits: 0, snapchat: "", photo: null, createdAt: "2026-01-01" },
   { id: 3, name: "Jean Dupont", email: "jean@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 1200, snapchat: "jeandupont", photo: null, createdAt: "2026-03-10" },
   { id: 4, name: "Marie Tremblay", email: "marie@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 0, snapchat: "mariet", photo: null, createdAt: "2026-04-22" },
 ];
@@ -63,7 +63,7 @@ const invites = [
   { code: "EXPIRED1", created_by: 2, uses: 1, max_uses: 10, expires_at: "2026-01-01", active: false },
 ];
 const announcements = [
-  { id: 1, title: "Bienvenue !", content: "GhostPass est disponible. Bonne route !", active: true, created_at: "2026-12-01" },
+  { id: 1, title: "Bienvenue !", content: "NonoPass est disponible. Bonne route !", active: true, created_at: "2026-12-01" },
 ];
 const disconnectLogs = [
   { id: 1, user_id: 3, email: "jean@test.fr", device: "iPhone 15 - Safari", reason: "Connexion depuis un autre appareil", at: "2026-12-03T14:22:00Z" },
@@ -335,7 +335,7 @@ app.get("/affiliate", auth, (req, res) => {
   const referrals = users.filter((u) => u.referred_by === code);
   const earned = referrals.length * 562; // 15% moyen
   res.json({
-    code, link: `https://app.ghostpass.org/register?ref=${code}`,
+    code, link: `https://ghostpass-clone.vercel.app/register?ref=${code}`,
     stats: { total: referrals.length, active: referrals.filter((u) => u.createdAt > "2026-06-01").length, earned_cents: earned, available_cents: earned },
     referrals: referrals.map((u) => ({ name: u.name, at: u.createdAt, earned_cents: 562 })),
   });
@@ -486,7 +486,7 @@ app.post("/admin/renewals/remind", auth, adminOnly, (req, res) => res.json({ suc
 // ---------------------------------------------------------------------------
 // Divers
 // ---------------------------------------------------------------------------
-app.get("/", (req, res) => res.json({ name: "GhostPass Clone API", status: "ok", docs: "/endpoints" }));
+app.get("/", (req, res) => res.json({ name: "NonoPass Clone API", status: "ok", docs: "/endpoints" }));
 app.get("/endpoints", (req, res) => {
   res.json({
     auth: ["POST /auth/register", "POST /auth/login/start", "POST /auth/login/verify", "GET /auth/me", "POST /auth/logout", "POST /auth/forgot-password", "POST /auth/reset-password"],
@@ -498,8 +498,8 @@ app.get("/endpoints", (req, res) => {
 });
 
 app.listen(PORT, () => {
-  console.log(`\n  GhostPass Clone API → http://localhost:${PORT}\n`);
+  console.log(`\n  NonoPass Clone API → http://localhost:${PORT}\n`);
   console.log("  Comptes démo :");
-  console.log("    User : demo@ghostpass.test / demo1234");
-  console.log("    Admin: admin@ghostpass.test / admin1234\n");
+  console.log("    User : demo@nonopass.test / demo1234");
+  console.log("    Admin: admin@nonopass.test / admin1234\n");
 });

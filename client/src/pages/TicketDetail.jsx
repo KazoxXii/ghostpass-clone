@@ -28,7 +28,7 @@ export default function TicketDetail() {
   async function share() {
     const url = `${location.origin}/v/${id}`;
     try {
-      if (navigator.share) await navigator.share({ title: "Mon billet GhostPass", url });
+      if (navigator.share) await navigator.share({ title: "Mon billet NonoPass", url });
       else { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     } catch {}
   }

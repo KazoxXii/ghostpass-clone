@@ -50,7 +50,7 @@ export default function Register() {
   return (
     <>
       <div className="brand">
-        <h2>Ghost<span>Pass</span></h2>
+        <h2>Nono<span>Pass</span></h2>
         <p>Créez votre compte gratuitement</p>
       </div>
       <div className="card">

@@ -38,7 +38,7 @@ export default function ResetPassword() {
     return (
       <>
         <div className="brand">
-          <h2>Ghost<span>Pass</span></h2>
+          <h2>Nono<span>Pass</span></h2>
           <p>Set a new password for your account</p>
         </div>
         <div className="card">
@@ -64,7 +64,7 @@ export default function ResetPassword() {
   return (
     <>
       <div className="brand">
-        <h2>Ghost<span>Pass</span></h2>
+        <h2>Nono<span>Pass</span></h2>
         <p>Set a new password for your account</p>
       </div>
       <div className="card">

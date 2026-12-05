@@ -79,7 +79,7 @@ export default function Login() {
     return (
       <>
         <div className="brand">
-          <h2>Ghost<span>Pass</span></h2>
+          <h2>Nono<span>Pass</span></h2>
           <p>Vérifiez votre code de connexion</p>
         </div>
         <div className="card">
@@ -111,7 +111,7 @@ export default function Login() {
   return (
     <>
       <div className="brand">
-        <h2>Ghost<span>Pass</span></h2>
+        <h2>Nono<span>Pass</span></h2>
         <p>Connectez-vous à votre compte</p>
       </div>
       <div className="card">

@@ -13,7 +13,7 @@ async function request(path, options = {}) {
   if (!res.ok) throw new Error(data.error || data.message || "Erreur réseau");
   return data;
 }
-const auth = () => ({ Authorization: `Bearer ${localStorage.getItem("gp_token") || ""}` });
+const auth = () => ({ Authorization: `Bearer ${localStorage.getItem("np_token") || ""}` });
 
 export const api = {
   // --- Feature flags ---
@@ -98,16 +98,16 @@ export const api = {
 
 // --- Session ---
 export const session = {
-  get() { try { return JSON.parse(localStorage.getItem("gp_session") || "null"); } catch { return null; } },
+  get() { try { return JSON.parse(localStorage.getItem("np_session") || "null"); } catch { return null; } },
   set(data, token) {
-    localStorage.setItem("gp_session", JSON.stringify(data));
-    if (token) localStorage.setItem("gp_token", token);
+    localStorage.setItem("np_session", JSON.stringify(data));
+    if (token) localStorage.setItem("np_token", token);
   },
   clear() {
-    localStorage.removeItem("gp_session");
-    localStorage.removeItem("gp_token");
-    localStorage.removeItem("gp_device_token");
+    localStorage.removeItem("np_session");
+    localStorage.removeItem("np_token");
+    localStorage.removeItem("np_device_token");
   },
 };
-export const getDeviceTrustToken = () => localStorage.getItem("gp_device_token");
-export const setDeviceTrustToken = (t) => { if (t) localStorage.setItem("gp_device_token", t); };
+export const getDeviceTrustToken = () => localStorage.getItem("np_device_token");
+export const setDeviceTrustToken = (t) => { if (t) localStorage.setItem("np_device_token", t); };

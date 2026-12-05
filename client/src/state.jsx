@@ -29,7 +29,7 @@ export function CartProvider({ children }) {
   };
 
   useEffect(() => {
-    if (localStorage.getItem("gp_session")) refresh();
+    if (localStorage.getItem("np_session")) refresh();
   }, []);
 
   return (
