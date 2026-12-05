@@ -1,0 +1,245 @@
+# GhostPass Clone — Front-end + API
+
+Clone pédagogique de **app.ghostpass.org** (Ghost Pass — Digital Bus Pass / RTC),
+réalisé par analyse du site public : design relevé pixel par pixel et
+cartographie de l'API extraite du bundle JS.
+
+> ⚠️ **Usage pédagogique uniquement.** Ne pas déployer publiquement sous la
+> marque GhostPass/RTC (marques déposées). Aucune donnée réelle n'est collectée.
+
+---
+
+## Démarrage
+
+```bash
+# 1. API (port 4000)
+cd server && npm install && npm start
+
+# 2. Front (port 5173)
+cd client && npm install && npm run dev
+```
+
+Ouvrir **http://localhost:5173/login**
+
+### Comptes démo
+
+| Rôle | Email | Mot de passe |
+|---|---|---|
+| Utilisateur | `demo@ghostpass.test` | `demo1234` |
+| Admin (back-office) | `admin@ghostpass.test` | `admin1234` |
+
+Le code de vérification 2FA s'affiche à l'écran (mode démo, pas d'envoi email).
+
+---
+
+## Structure
+
+```
+ghostpass-clone/
+├── server/
+│   └── index.js       API Express complète (~45 endpoints, base en mémoire)
+└── client/
+    └── src/
+        ├── App.jsx            Routing des 30 routes + layouts (publique/app/admin)
+        ├── api.js             Client API (~50 fonctions) + session localStorage
+        ├── state.jsx          Contextes Session / Panier
+        ├── components.jsx     Icônes SVG, barres, nav basse, boutons, footer
+        ├── styles.css         Design system relevé sur le site réel
+        ├── pages/             Pages publiques + app (16 fichiers)
+        │   ├── Login.jsx  Register.jsx  ResetPassword.jsx  Validate.jsx
+        │   ├── SubscriptionSuccess.jsx (success + cancelled)
+        │   ├── Tickets.jsx  TicketDetail.jsx  Store.jsx  Cart.jsx
+        │   ├── More.jsx  Profile.jsx  Videos.jsx  Affiliate.jsx
+        │   ├── Users.jsx  Colors.jsx  NotFound.jsx  Forbidden.jsx
+        └── pages/admin/       Back-office (12 fichiers)
+            ├── AdminLayout.jsx  Dashboard.jsx  Users.jsx  Settings.jsx
+            ├── Invites.jsx  Analytics.jsx  Credits.jsx  Affiliates.jsx
+            ├── Announcements.jsx  Disconnects.jsx  ValidationColors.jsx  Fix.jsx
+```
+
+---
+
+## Design relevé (valeurs exactes)
+
+| Élément | Valeur |
+|---|---|
+| Barre logo | `#183977`, 54px |
+| Barre titre | `#164194`, 52px |
+| Fond page | `#f2f2f2` |
+| Carte | blanc, bordure `2px #0f3b90`, radius `12px` |
+| Bouton principal | `#164194`, radius `8px`, hauteur `44px`, poids `600` |
+| Titre « GhostPass » | `#164194`, `36px`, poids `900` |
+| Labels | `#164194`, `14px`, poids `600` |
+| Inputs | bordure `#e5e7eb`, radius `8px`, hauteur `44px`, `14px` |
+| Police (pages publiques/app) | Stack système : `ui-sans-serif, system-ui, sans-serif, …` |
+| Police (`/v/` uniquement) | Inter (Google Fonts), classe `val-page` |
+| Logo RTC | `client/public/assets/rtclogo.png`, 103×54, `mix-blend: lighten` |
+| Couleur erreur | texte `#cc0000`, fond `#ffeeee`, bordure `#ffcccc` |
+| Alerte login | `role="alert"`, bg `#ffeeee`, bordure `1px #ffcccc`, radius `8px`, pad `16px` |
+
+---
+
+## Routes (30)
+
+### Publiques
+| Route | Page |
+|---|---|
+| `/login` | Connexion 2 étapes (mot de passe → code 2FA + device trust) |
+| `/register` | Inscription (feature flag `invite_code_required`, `?ref=` parrainage) |
+| `/reset-password` | Mot de passe oublié (2 étapes, `?token=`) |
+| `/v/:data` | Validation publique d'un lien de billet |
+| `/subscription-success` | Paiement réussi |
+| `/subscription-cancelled` | Paiement annulé |
+| `/403` | Accès interdit |
+| `*` | 404 |
+
+### App (session requise, nav basse 4 onglets)
+| Route | Page |
+|---|---|
+| `/` | My tickets (pass + billets actifs/expirés) |
+| `/ticket/:id` | Détail billet : QR, validation, partage, compte à rebours 90 min |
+| `/store` | Boutique (forfaits, modale produit → panier) |
+| `/cart` | Panier (badge nav, suppression, paiement) |
+| `/more` | Grille d'accès rapide + admin si rôle + déconnexion |
+| `/profile` | Profil (nom, Snapchat, photo, email, mot de passe) |
+| `/videos` | Vidéos de billet (réservé abonnés) |
+| `/affiliate` | Parrainage : lien, stats, retrait, historique |
+| `/users` | Liste des membres + recherche |
+| `/colors` | Couleurs de validation du jour |
+
+### Admin (rôle `admin` requis)
+| Route | Page |
+|---|---|
+| `/admin`, `/admin/dashboard` | Stats, revenus, projection mensuelle, tuiles d'accès |
+| `/admin/users` | Recherche, ban/unban, delete, marquer payé, mock-sub |
+| `/admin/settings` | 8 feature flags en toggle (maintenance, essai gratuit…) |
+| `/admin/invites` | Codes d'invitation (création avec limite/expiration, suppression) |
+| `/admin/analytics` | Graphique 7 jours, revenu par forfait, users per pass |
+| `/admin/credits` | Attribution de solde par email + liste des soldes |
+| `/admin/affiliates` | Affiliés, approbation/rejet des payouts |
+| `/admin/announcements` | Annonces (création/suppression) |
+| `/admin/disconnects` | Logs de déconnexions + audit trail + effacement |
+| `/admin/validation-colors` | Couleurs de validation par date |
+| `/admin/fix` | Utilitaires : vérif pass, rappels de renouvellement |
+
+---
+
+## API reproduite (~45 endpoints)
+
+Préfixe front : **`/api/*`** (proxy Vite → `localhost:4000`, préfixe retiré).
+
+### Auth & features
+| Méthode | Endpoint | Rôle |
+|---|---|---|
+| GET | `/features/check.php?feature=X` | Feature flags |
+| POST | `/auth/register` | Inscription `{name, email, password, invite_code, referral_code}` |
+| POST | `/auth/login/start` | Étape 1 → `{pendingToken, demoCode}` ou connexion directe (device trust) |
+| POST | `/auth/login/verify` | Étape 2 `{pendingToken, code}` → `{access_token, user}` |
+| GET | `/auth/me` · POST `/auth/logout` | Session |
+| POST | `/auth/forgot-password` · `/auth/reset-password` | Réinitialisation |
+
+### Billets, boutique, panier
+| Méthode | Endpoint |
+|---|---|
+| GET | `/tickets` · `/tickets/:id` |
+| POST | `/tickets/:id/validate` (valide 90 min) |
+| GET | `/v/:data` (validation publique) |
+| GET | `/products` |
+| GET/POST/DELETE | `/cart` · DELETE `/cart/:product_id` |
+| POST | `/checkout` (paiement mock → crédite le compte) |
+| GET | `/users/day-pass-status.php` · `/users/subscription-stripe.php` |
+| POST | `/stripe/create-checkout-session.php` (mock) |
+
+### Profil, affiliation, divers
+| Méthode | Endpoint |
+|---|---|
+| PUT | `/profile` · `/profile/password` · `/profile/email` |
+| POST | `/profile/photo` |
+| GET | `/affiliate` · `/affiliate/payouts` · POST `/affiliate/payout` |
+| GET/POST | `/videos` |
+| GET | `/colors` · `/users/list` |
+
+### Admin (`adminOnly`)
+| Méthode | Endpoint |
+|---|---|
+| GET | `/admin/stats` · `/admin/users?q=` · `/admin/analytics` |
+| POST | `/admin/users/:id/{ban,unban,paid,mock-subscription}` · DELETE `/admin/users/:id` |
+| GET/POST/DELETE | `/admin/invites` (409 si doublon) |
+| GET/POST | `/admin/credits` |
+| GET | `/admin/affiliates` · POST `/admin/affiliates/:id/payout` |
+| GET/POST/DELETE | `/admin/announcements` |
+| GET | `/admin/disconnects` · `/admin/logs` · DELETE `/admin/logs` |
+| GET/POST | `/admin/validation-colors` |
+| GET/PUT | `/admin/settings` (toggle de feature flag) |
+| POST | `/admin/renewals/remind` |
+
+### Logique métier reproduite
+- **Login en 2 étapes** : mot de passe → code à 6 chiffres (2FA), `pendingToken`
+  valable 10 minutes, code affiché à l'écran en mode démo.
+- **Device trust** : appareil reconnu (`deviceTrustToken`) → connexion directe.
+- **Billets** : validation → expire après 90 minutes ; statuts actif/expiré.
+- **Panier + checkout** : total, paiement mock, crédits du compte.
+- **Affiliation** : 15 % sur les parrainages, retrait via payout (approuvé par l'admin).
+- **Feature flags** : inscriptions fermées, maintenance, code d'invitation requis…
+- **Rôles** : garde `admin` sur tout le back-office (layout dédié + redirection).
+
+---
+
+## Écarts avec l'original (ce qui n'est PAS copié)
+
+Ce clone est une **réécriture propre**, jamais un copier-coller. Voici la liste
+complète des différences, pour être clair auprès du client :
+
+### Front-end
+| Sujet | Original | Clone |
+|---|---|---|
+| Code | Bundle JS minifié/obfusqué | Réécrit à la main (React, fichiers lisibles) |
+| Rendu des pages publiques | — | **Identique au pixel** (mesuré, voir ci-dessous) |
+| Logo RTC | Asset serveur | PNG téléchargé dans `public/assets/` |
+| Police | Inter partout sauf pages publiques | Stack système sauf `/v/` (Inter) |
+
+### API — c'est une démonstration, pas leur backend
+| Sujet | Original | Clone |
+|---|---|---|
+| Serveur | Leur backend réel (jamais accédé) | Express maison, port 4000 |
+| Données | Base de données persistante | **En mémoire** (réinitialisées au redémarrage) |
+| 2FA | Envoi réel du code (email/SMS) | **Code affiché à l'écran** |
+| Paiement | Stripe réel | Stripe mocké (crédite le compte) |
+| Emails | Vrais envois (reset, codes…) | Aucun envoi |
+| Comptes | Utilisateurs réels | Démo uniquement (`*.ghostpass.test`) |
+| Sécurité | Cookies/signatures serveur | Tokens simple en mémoire + localStorage |
+
+### Usage
+> ⚠️ **Démonstration / pédagogique uniquement.** Ne pas déployer publiquement
+> sous la marque GhostPass/RTC (marques déposées). Aucune donnée réelle n'est
+> collectée ni transmise.
+
+---
+
+## Vérification (parité visuelle)
+
+Comparaison directe originele ↔ clone dans le navigateur, à 920px de large,
+par relevé DOM (`getBoundingClientRect` + styles calculés) et screenshots :
+
+| Page | État vérifié | Résultat |
+|---|---|---|
+| `/login` | repos, erreur identifiants, mdp < 6 car. | ✅ identique |
+| `/register` | repos, erreur mdp court | ✅ identique |
+| `/reset-password` | état « Link expired or invalid » | ✅ identique |
+| `/subscription-success` | — | ✅ identique |
+| `/subscription-cancelled` | — | ✅ identique |
+| `/v/:data` | lien invalide | ✅ identique |
+| 404 | — | ✅ identique |
+
+Messages d'erreur repris tels quels : « Email ou mot de passe invalide »,
+« Le mot de passe doit contenir au moins 6 caractères »,
+« Password must be at least 6 characters » (validation native).
+
+---
+
+## Pistes d'extension
+- Persistance : remplacer la Map en mémoire par SQLite/Postgres.
+- Vrais emails de code 2FA (SMTP/Resend) et vrais liens de reset.
+- Paiement Stripe réel (le flux mock suit déjà sa forme).
+- QR code réel du billet (librairie `qrcode`).
+- WebSockets pour les annonces en temps réel.

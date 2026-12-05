@@ -1,0 +1,16 @@
+# Dépendances
+node_modules/
+
+# Build
+client/dist/
+
+# macOS
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+
+# Éditeurs
+.vscode/
+.idea/

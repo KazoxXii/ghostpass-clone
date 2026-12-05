@@ -1,0 +1,112 @@
+// Client API — tous les endpoints du clone
+// Préfixe /api : le proxy Vite retire le préfixe avant d'envoyer à localhost:4000
+const P = "/api";
+
+async function request(path, options = {}) {
+  const res = await fetch(P + path, {
+    ...options,
+    // headers APRÈS ...options : conserve Content-Type tout en ajoutant l'Authorization
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || data.message || "Erreur réseau");
+  return data;
+}
+const auth = () => ({ Authorization: `Bearer ${localStorage.getItem("gp_token") || ""}` });
+
+export const api = {
+  // --- Feature flags ---
+  checkFeature: (f) => request(`/features/check.php?feature=${encodeURIComponent(f)}`),
+
+  // --- Auth ---
+  loginStart: (email, password, deviceTrustToken = null) =>
+    request("/auth/login/start", { method: "POST", body: JSON.stringify({ email, password, deviceTrustToken }) }),
+  loginVerify: (pendingToken, code) =>
+    request("/auth/login/verify", { method: "POST", body: JSON.stringify({ pendingToken, code }) }),
+  register: (name, email, password, invite_code, referral_code) =>
+    request("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password, invite_code, referral_code }) }),
+  me: () => request("/auth/me", { headers: auth() }),
+  logout: () => request("/auth/logout", { method: "POST", headers: auth() }),
+  forgotPassword: (email) => request("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) }),
+  resetPassword: (token, password) => request("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, password }) }),
+
+  // --- Tickets ---
+  tickets: () => request("/tickets", { headers: auth() }),
+  ticket: (id) => request(`/tickets/${id}`, { headers: auth() }),
+  validateTicket: (id) => request(`/tickets/${id}/validate`, { method: "POST", headers: auth() }),
+  validateLink: (data) => request(`/v/${encodeURIComponent(data)}`),
+
+  // --- Boutique / Panier ---
+  products: () => request("/products"),
+  cart: () => request("/cart", { headers: auth() }),
+  addToCart: (product_id, qty = 1) => request("/cart", { method: "POST", headers: auth(), body: JSON.stringify({ product_id, qty }) }),
+  removeFromCart: (product_id) => request(`/cart/${product_id}`, { method: "DELETE", headers: auth() }),
+  clearCart: () => request("/cart", { method: "DELETE", headers: auth() }),
+  checkout: () => request("/checkout", { method: "POST", headers: auth() }),
+
+  // --- Pass / Abonnement ---
+  dayPassStatus: () => request("/users/day-pass-status.php", { headers: auth() }),
+  subscription: () => request("/users/subscription-stripe.php", { headers: auth() }),
+  createCheckout: () => request("/stripe/create-checkout-session.php", { method: "POST", headers: auth() }),
+
+  // --- Profil ---
+  updateProfile: (d) => request("/profile", { method: "PUT", headers: auth(), body: JSON.stringify(d) }),
+  updatePhoto: (initials) => request("/profile/photo", { method: "POST", headers: auth(), body: JSON.stringify({ initials }) }),
+  updatePassword: (current, password) => request("/profile/password", { method: "PUT", headers: auth(), body: JSON.stringify({ current, password }) }),
+  updateEmail: (email, password) => request("/profile/email", { method: "PUT", headers: auth(), body: JSON.stringify({ email, password }) }),
+
+  // --- Affiliation ---
+  affiliate: () => request("/affiliate", { headers: auth() }),
+  payout: (amount_cents) => request("/affiliate/payout", { method: "POST", headers: auth(), body: JSON.stringify({ amount_cents }) }),
+  payouts: () => request("/affiliate/payouts", { headers: auth() }),
+
+  // --- Vidéos / Couleurs / Users ---
+  videos: () => request("/videos", { headers: auth() }),
+  createVideo: (title, duration) => request("/videos", { method: "POST", headers: auth(), body: JSON.stringify({ title, duration }) }),
+  colors: () => request("/colors"),
+  usersList: () => request("/users/list", { headers: auth() }),
+
+  // --- Admin ---
+  adminStats: () => request("/admin/stats", { headers: auth() }),
+  adminUsers: (q = "") => request(`/admin/users?q=${encodeURIComponent(q)}`, { headers: auth() }),
+  banUser: (id) => request(`/admin/users/${id}/ban`, { method: "POST", headers: auth() }),
+  unbanUser: (id) => request(`/admin/users/${id}/unban`, { method: "POST", headers: auth() }),
+  deleteUser: (id) => request(`/admin/users/${id}`, { method: "DELETE", headers: auth() }),
+  togglePaid: (id) => request(`/admin/users/${id}/paid`, { method: "POST", headers: auth() }),
+  mockSub: (id) => request(`/admin/users/${id}/mock-subscription`, { method: "POST", headers: auth() }),
+  adminInvites: () => request("/admin/invites", { headers: auth() }),
+  createInvite: (d) => request("/admin/invites", { method: "POST", headers: auth(), body: JSON.stringify(d) }),
+  deleteInvite: (code) => request(`/admin/invites/${code}`, { method: "DELETE", headers: auth() }),
+  adminAnalytics: () => request("/admin/analytics", { headers: auth() }),
+  adminCredits: () => request("/admin/credits", { headers: auth() }),
+  awardCredits: (d) => request("/admin/credits", { method: "POST", headers: auth(), body: JSON.stringify(d) }),
+  adminAffiliates: () => request("/admin/affiliates", { headers: auth() }),
+  payoutAction: (id, action) => request(`/admin/affiliates/${id}/payout`, { method: "POST", headers: auth(), body: JSON.stringify({ action }) }),
+  adminAnnouncements: () => request("/admin/announcements", { headers: auth() }),
+  createAnnouncement: (d) => request("/admin/announcements", { method: "POST", headers: auth(), body: JSON.stringify(d) }),
+  deleteAnnouncement: (id) => request(`/admin/announcements/${id}`, { method: "DELETE", headers: auth() }),
+  adminDisconnects: () => request("/admin/disconnects", { headers: auth() }),
+  adminLogs: () => request("/admin/logs", { headers: auth() }),
+  clearLogs: () => request("/admin/logs", { method: "DELETE", headers: auth() }),
+  adminValidationColors: () => request("/admin/validation-colors", { headers: auth() }),
+  saveValidationColors: (d) => request("/admin/validation-colors", { method: "POST", headers: auth(), body: JSON.stringify(d) }),
+  adminSettings: () => request("/admin/settings", { headers: auth() }),
+  toggleSetting: (feature, enabled) => request("/admin/settings", { method: "PUT", headers: auth(), body: JSON.stringify({ feature, enabled }) }),
+  sendReminders: () => request("/admin/renewals/remind", { method: "POST", headers: auth() }),
+};
+
+// --- Session ---
+export const session = {
+  get() { try { return JSON.parse(localStorage.getItem("gp_session") || "null"); } catch { return null; } },
+  set(data, token) {
+    localStorage.setItem("gp_session", JSON.stringify(data));
+    if (token) localStorage.setItem("gp_token", token);
+  },
+  clear() {
+    localStorage.removeItem("gp_session");
+    localStorage.removeItem("gp_token");
+    localStorage.removeItem("gp_device_token");
+  },
+};
+export const getDeviceTrustToken = () => localStorage.getItem("gp_device_token");
+export const setDeviceTrustToken = (t) => { if (t) localStorage.setItem("gp_device_token", t); };

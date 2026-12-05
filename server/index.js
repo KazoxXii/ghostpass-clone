@@ -1,0 +1,496 @@
+/**
+ * GhostPass Clone — API complète (pédagogique)
+ * Reproduction des endpoints de api2.ghostpass.org
+ */
+const express = require("express");
+const crypto = require("crypto");
+
+const app = express();
+const PORT = process.env.PORT || 4000;
+app.use(express.json());
+
+// ---------------------------------------------------------------------------
+// Base de données en mémoire
+// ---------------------------------------------------------------------------
+let nextId = 100;
+const uid = () => ++nextId;
+
+const users = [
+  { id: 1, name: "Utilisateur Démo", email: "demo@ghostpass.test", password: "demo1234", inviteCode: "DEMO2026", role: "user", credits: 500, snapchat: "", photo: null, createdAt: "2026-01-15" },
+  { id: 2, name: "Admin", email: "admin@ghostpass.test", password: "admin1234", inviteCode: "ADMIN2026", role: "admin", credits: 0, snapchat: "", photo: null, createdAt: "2026-01-01" },
+  { id: 3, name: "Jean Dupont", email: "jean@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 1200, snapchat: "jeandupont", photo: null, createdAt: "2026-03-10" },
+  { id: 4, name: "Marie Tremblay", email: "marie@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 0, snapchat: "mariet", photo: null, createdAt: "2026-04-22" },
+];
+
+const features = {
+  free_trial: false,
+  maintenance_mode: false,
+  premium_features: true,
+  invite_code_required: false,
+  payments_enabled: true,
+  registration_open: true,
+  reminders_enabled: true,
+  admin_only: false,
+};
+
+const products = [
+  { id: "rtc-1", title: "RTC - 1 passage - Général", price_cents: 375, duration: "90 minutes", type: "day_pass", features: ["Valable 90 minutes après validation", "Tous les bus RTC", "Utilisable immédiatement"] },
+  { id: "rtc-day", title: "RTC - Journée - Général", price_cents: 850, duration: "Journée", type: "day_pass", features: ["Accès illimité dans la journée", "Tous les bus RTC", "Transférable"] },
+  { id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier", price_cents: 5000, duration: "30 jours", type: "subscription", features: ["Accès illimité STLévis", "Validité 30 jours", "Renouvellement automatique"] },
+  { id: "rtc-monthly", title: "RTC - Mensuel - Régulier", price_cents: 8500, duration: "30 jours", type: "subscription", features: ["Accès illimité RTC", "Validité 30 jours", "Renouvellement automatique"] },
+];
+
+let tickets = [
+  { id: "TCK-8842", user_id: 1, product_id: "rtc-1", title: "RTC - 1 passage - Général", count: 1, status: "active", purchased_at: "2026-12-04T09:00:00Z", valid_until: "2026-12-04T10:30:00Z", validated: false },
+  { id: "TCK-7731", user_id: 1, product_id: "rtc-day", title: "RTC - Journée - Général", count: 2, status: "expired", purchased_at: "2026-11-28T08:00:00Z", valid_until: "2026-11-28T23:59:00Z", validated: true },
+  { id: "TCK-9910", user_id: 3, product_id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier", count: 1, status: "active", purchased_at: "2026-11-20T10:00:00Z", valid_until: "2026-12-20T10:00:00Z", validated: false },
+];
+
+let carts = {}; // userId -> [{product_id, qty}]
+const orders = [];
+const invites = [
+  { code: "DEMO2026", created_by: 2, uses: 12, max_uses: null, expires_at: null, active: true },
+  { code: "ADMIN2026", created_by: 2, uses: 3, max_uses: 50, expires_at: "2026-12-31", active: true },
+  { code: "EXPIRED1", created_by: 2, uses: 1, max_uses: 10, expires_at: "2026-01-01", active: false },
+];
+const announcements = [
+  { id: 1, title: "Bienvenue !", content: "GhostPass est disponible. Bonne route !", active: true, created_at: "2026-12-01" },
+];
+const disconnectLogs = [
+  { id: 1, user_id: 3, email: "jean@test.fr", device: "iPhone 15 - Safari", reason: "Connexion depuis un autre appareil", at: "2026-12-03T14:22:00Z" },
+  { id: 2, user_id: 4, email: "marie@test.fr", device: "Android - Chrome", reason: "Session expirée", at: "2026-12-02T09:10:00Z" },
+];
+const auditLogs = [];
+const affiliatePayouts = [];
+const videos = [
+  { id: 1, user_id: 3, title: "Mon billet RTC", duration: "15s", url: "#", created_at: "2026-11-30" },
+];
+
+const pendingLogins = new Map();
+const sessions = new Map();
+
+const makeToken = () => crypto.randomBytes(24).toString("hex");
+const makeCode = () => String(Math.floor(100000 + Math.random() * 900000));
+const findUser = (email) => users.find((u) => u.email.toLowerCase() === String(email || "").toLowerCase());
+const audit = (action, detail = "") => auditLogs.unshift({ id: uid(), action, detail, at: new Date().toISOString() });
+
+function auth(req, res, next) {
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const email = sessions.get(token);
+  if (!email) return res.status(401).json({ error: "Non authentifié" });
+  req.user = findUser(email);
+  req.token = token;
+  next();
+}
+function adminOnly(req, res, next) {
+  if (!req.user || req.user.role !== "admin") return res.status(403).json({ error: "Accès administrateur requis" });
+  next();
+}
+
+// ---------------------------------------------------------------------------
+// Feature flags
+// ---------------------------------------------------------------------------
+app.get("/features/check.php", (req, res) => {
+  const feature = req.query.feature;
+  if (!(feature in features)) return res.status(404).json({ success: false, error: "Unknown feature" });
+  res.json({ enabled: features[feature], feature, success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Auth
+// ---------------------------------------------------------------------------
+app.post("/auth/register", (req, res) => {
+  const { name, email, password, invite_code, referral_code } = req.body || {};
+  if (!features.registration_open) return res.status(403).json({ error: "Inscriptions fermées" });
+  if (!name || !email || !password) return res.status(400).json({ error: "Tous les champs sont requis" });
+  if (String(password).length < 6) return res.status(400).json({ error: "Le mot de passe doit contenir au moins 6 caractères" });
+  if (findUser(email)) return res.status(409).json({ error: "Un compte existe déjà avec cet email" });
+
+  if (features.invite_code_required) {
+    const inv = invites.find((i) => i.code === String(invite_code || "").toUpperCase() && i.active);
+    if (!inv) return res.status(400).json({ error: "Code d'invitation invalide" });
+    if (inv.max_uses && inv.uses >= inv.max_uses) return res.status(400).json({ error: "Code d'invitation expiré" });
+    inv.uses++;
+  }
+
+  const user = {
+    id: uid(), name: String(name).trim(), email: String(email).trim().toLowerCase(),
+    password: String(password), role: "user", credits: 0, snapchat: "", photo: null,
+    createdAt: new Date().toISOString().slice(0, 10),
+    referred_by: referral_code || null,
+  };
+  users.push(user);
+  carts[user.id] = [];
+  audit("register", user.email);
+  res.json({ success: true, user: { id: user.id, name: user.name, email: user.email } });
+});
+
+app.post("/auth/login/start", (req, res) => {
+  const { email, password, deviceTrustToken } = req.body || {};
+  const user = findUser(email);
+  if (!user || user.password !== String(password || "")) return res.status(401).json({ error: "Email ou mot de passe invalide" });
+
+  if (deviceTrustToken && deviceTrustToken === "trusted-" + user.email) {
+    const access_token = makeToken(), refresh_token = makeToken();
+    sessions.set(access_token, user.email);
+    return res.json({ trusted: true, access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
+  }
+
+  const pendingToken = makeToken(), code = makeCode();
+  pendingLogins.set(pendingToken, { email: user.email, code, expiresAt: Date.now() + 5 * 60 * 1000 });
+  console.log(`[login] code pour ${user.email} : ${code}`);
+  res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300, demoCode: code });
+});
+
+app.post("/auth/login/verify", (req, res) => {
+  const { pendingToken, code } = req.body || {};
+  const pending = pendingLogins.get(pendingToken);
+  if (!pending || pending.expiresAt < Date.now()) { pendingLogins.delete(pendingToken); return res.status(401).json({ error: "Incorrect or expired code" }); }
+  if (String(code) !== pending.code) return res.status(401).json({ error: "Incorrect or expired code" });
+  pendingLogins.delete(pendingToken);
+  const user = findUser(pending.email);
+  const access_token = makeToken(), refresh_token = makeToken();
+  sessions.set(access_token, user.email);
+  res.json({ access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
+});
+
+function safeUser(u) {
+  return { id: u.id, name: u.name, email: u.email, role: u.role, credits: u.credits, snapchat: u.snapchat, photo: u.photo, createdAt: u.createdAt };
+}
+
+app.get("/auth/me", auth, (req, res) => res.json({ user: safeUser(req.user) }));
+app.post("/auth/logout", auth, (req, res) => { sessions.delete(req.token); res.json({ success: true }); });
+
+app.post("/auth/forgot-password", (req, res) => {
+  const { email } = req.body || {};
+  if (!findUser(email)) return res.json({ success: true, message: "Si l'adresse existe, un lien a été envoyé" });
+  res.json({ success: true, message: "Si l'adresse existe, un lien a été envoyé", demoLink: "/reset-password?token=demo-" + encodeURIComponent(email) });
+});
+
+app.post("/auth/reset-password", (req, res) => {
+  const { token, password } = req.body || {};
+  if (!token || !String(token).startsWith("demo-")) return res.status(400).json({ error: "Lien invalide ou expiré" });
+  const email = decodeURIComponent(String(token).slice(5));
+  const user = findUser(email);
+  if (!user) return res.status(400).json({ error: "Lien invalide ou expiré" });
+  if (!password || String(password).length < 6) return res.status(400).json({ error: "Mot de passe trop court" });
+  user.password = String(password);
+  audit("reset-password", email);
+  res.json({ success: true });
+});
+
+// ---------------------------------------------------------------------------
+// Tickets / Accueil
+// ---------------------------------------------------------------------------
+app.get("/tickets", auth, (req, res) => {
+  res.json({ tickets: tickets.filter((t) => t.user_id === req.user.id) });
+});
+
+app.get("/tickets/:id", auth, (req, res) => {
+  const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
+  if (!t) return res.status(404).json({ error: "Billet introuvable" });
+  res.json({ ticket: t });
+});
+
+app.post("/tickets/:id/validate", auth, (req, res) => {
+  const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
+  if (!t) return res.status(404).json({ error: "Billet introuvable" });
+  if (t.status !== "active") return res.status(400).json({ error: "Billet inactif" });
+  t.validated = true;
+  t.valid_until = new Date(Date.now() + 90 * 60 * 1000).toISOString();
+  audit("validate-ticket", t.id);
+  res.json({ ticket: t });
+});
+
+// Validation publique par lien /v/:data
+app.get("/v/:data", (req, res) => {
+  const t = tickets.find((x) => x.id === req.params.data);
+  if (!t) return res.json({ valid: false, error: "Lien invalide" });
+  const active = t.status === "active" && new Date(t.valid_until) > new Date();
+  res.json({ valid: active, ticket: { id: t.id, title: t.title, count: t.count, valid_until: t.valid_until, validated: t.validated } });
+});
+
+// ---------------------------------------------------------------------------
+// Boutique / Panier
+// ---------------------------------------------------------------------------
+app.get("/products", (req, res) => {
+  res.json({ products, payments_enabled: features.payments_enabled });
+});
+
+app.get("/cart", auth, (req, res) => {
+  const items = (carts[req.user.id] || []).map((it) => {
+    const p = products.find((x) => x.id === it.product_id);
+    return p ? { ...it, product: p } : null;
+  }).filter(Boolean);
+  res.json({ items, count: items.reduce((s, i) => s + i.qty, 0) });
+});
+
+app.post("/cart", auth, (req, res) => {
+  const { product_id, qty = 1 } = req.body || {};
+  if (!products.find((p) => p.id === product_id)) return res.status(404).json({ error: "Produit introuvable" });
+  carts[req.user.id] = carts[req.user.id] || [];
+  const existing = carts[req.user.id].find((i) => i.product_id === product_id);
+  if (existing) existing.qty += qty; else carts[req.user.id].push({ product_id, qty });
+  res.json({ success: true, count: carts[req.user.id].reduce((s, i) => s + i.qty, 0) });
+});
+
+app.delete("/cart/:product_id", auth, (req, res) => {
+  carts[req.user.id] = (carts[req.user.id] || []).filter((i) => i.product_id !== req.params.product_id);
+  res.json({ success: true });
+});
+
+app.delete("/cart", auth, (req, res) => { carts[req.user.id] = []; res.json({ success: true }); });
+
+// Checkout
+app.post("/checkout", auth, (req, res) => {
+  if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
+  const items = carts[req.user.id] || [];
+  if (!items.length) return res.status(400).json({ error: "Votre panier est vide" });
+
+  const created = [];
+  for (const it of items) {
+    const p = products.find((x) => x.id === it.product_id);
+    const days = p.type === "subscription" ? 30 : 1;
+    const t = {
+      id: "TCK-" + Math.floor(1000 + Math.random() * 9000),
+      user_id: req.user.id, product_id: p.id, title: p.title, count: it.qty,
+      status: "active", purchased_at: new Date().toISOString(),
+      valid_until: new Date(Date.now() + days * 86400000).toISOString(), validated: false,
+    };
+    tickets.unshift(t);
+    created.push(t);
+    orders.push({ id: uid(), user_id: req.user.id, product_id: p.id, amount_cents: p.price_cents * it.qty, at: new Date().toISOString() });
+  }
+  carts[req.user.id] = [];
+  audit("checkout", `${req.user.email} — ${created.length} billet(s)`);
+  res.json({ success: true, tickets: created, message: "Paiement confirmé" });
+});
+
+// Abonnement (Stripe mock)
+app.get("/users/day-pass-status.php", auth, (req, res) => {
+  const active = tickets.filter((t) => t.user_id === req.user.id && t.status === "active" && new Date(t.valid_until) > new Date());
+  res.json({ has_active_pass: active.length > 0, pass: active[0] || null });
+});
+
+app.get("/users/subscription-stripe.php", auth, (req, res) => {
+  const sub = tickets.find((t) => t.user_id === req.user.id && t.title.includes("Mensuel") && new Date(t.valid_until) > new Date());
+  res.json({ subscription: sub ? { status: "active", product: sub.title, valid_until: sub.valid_until } : null, tier: sub ? "premium" : "free", success: true });
+});
+
+app.post("/stripe/create-checkout-session.php", auth, (req, res) => res.json({ url: "/subscription-success", success: true }));
+app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url: "/subscription-cancelled", success: true }));
+
+// ---------------------------------------------------------------------------
+// Profil
+// ---------------------------------------------------------------------------
+app.put("/profile", auth, (req, res) => {
+  const { name, snapchat, photo } = req.body || {};
+  if (name) req.user.name = String(name);
+  if (snapchat !== undefined) req.user.snapchat = String(snapchat);
+  if (photo !== undefined) req.user.photo = photo;
+  audit("profile-update", req.user.email);
+  res.json({ user: safeUser(req.user) });
+});
+
+app.post("/profile/photo", auth, (req, res) => {
+  const { initials } = req.body || {};
+  req.user.photo = initials || null;
+  res.json({ user: safeUser(req.user) });
+});
+
+app.put("/profile/password", auth, (req, res) => {
+  const { current, password } = req.body || {};
+  if (req.user.password !== String(current || "")) return res.status(400).json({ error: "Mot de passe actuel incorrect" });
+  if (!password || String(password).length < 6) return res.status(400).json({ error: "Mot de passe trop court" });
+  req.user.password = String(password);
+  audit("password-change", req.user.email);
+  res.json({ success: true, message: "Password updated" });
+});
+
+app.put("/profile/email", auth, (req, res) => {
+  const { email, password } = req.body || {};
+  if (req.user.password !== String(password || "")) return res.status(400).json({ error: "Mot de passe incorrect" });
+  if (findUser(email)) return res.status(409).json({ error: "Cet email est déjà utilisé" });
+  const old = req.user.email;
+  sessions.set(req.token, String(email).toLowerCase());
+  req.user.email = String(email).toLowerCase();
+  audit("email-change", `${old} → ${req.user.email}`);
+  res.json({ success: true, message: "Confirmation sent" });
+});
+
+// ---------------------------------------------------------------------------
+// Affiliation
+// ---------------------------------------------------------------------------
+app.get("/affiliate", auth, (req, res) => {
+  const code = "REF" + req.user.id.toString(36).toUpperCase();
+  const referrals = users.filter((u) => u.referred_by === code);
+  const earned = referrals.length * 562; // 15% moyen
+  res.json({
+    code, link: `https://app.ghostpass.org/register?ref=${code}`,
+    stats: { total: referrals.length, active: referrals.filter((u) => u.createdAt > "2026-06-01").length, earned_cents: earned, available_cents: earned },
+    referrals: referrals.map((u) => ({ name: u.name, at: u.createdAt, earned_cents: 562 })),
+  });
+});
+
+app.post("/affiliate/payout", auth, (req, res) => {
+  const { amount_cents } = req.body || {};
+  affiliatePayouts.push({ id: uid(), user_id: req.user.id, amount_cents, status: "pending", at: new Date().toISOString() });
+  audit("payout-request", `${req.user.email} — ${amount_cents}¢`);
+  res.json({ success: true, message: "Demande de paiement enregistrée" });
+});
+
+app.get("/affiliate/payouts", auth, (req, res) => res.json({ payouts: affiliatePayouts.filter((p) => p.user_id === req.user.id) }));
+
+// ---------------------------------------------------------------------------
+// Vidéos
+// ---------------------------------------------------------------------------
+app.get("/videos", auth, (req, res) => res.json({ videos: videos.filter((v) => v.user_id === req.user.id) }));
+app.post("/videos", auth, (req, res) => {
+  const { title, duration } = req.body || {};
+  const v = { id: uid(), user_id: req.user.id, title: title || "Ma vidéo", duration: duration || "15s", url: "#", created_at: new Date().toISOString().slice(0, 10) };
+  videos.unshift(v);
+  res.json({ video: v });
+});
+
+// Couleurs de validation (lecture seule côté user)
+app.get("/colors", (req, res) => {
+  res.json({ colors: { today: "#22c55e", pending: "#f59e0b", active: "#164194", inactive: "#9ca3af" } });
+});
+
+// Liste des utilisateurs (page /users)
+app.get("/users/list", auth, (req, res) => {
+  res.json({ users: users.filter((u) => u.role !== "admin").map(safeUser) });
+});
+
+// ---------------------------------------------------------------------------
+// ADMIN
+// ---------------------------------------------------------------------------
+app.get("/admin/stats", auth, adminOnly, (req, res) => {
+  const now = new Date();
+  const monthOrders = orders.filter((o) => o.at.slice(0, 7) === now.toISOString().slice(0, 7));
+  const revenue_cents = monthOrders.reduce((s, o) => s + o.amount_cents, 0);
+  res.json({
+    users: users.length,
+    active_passes: tickets.filter((t) => t.status === "active").length,
+    revenue_cents,
+    tickets_sold: orders.length,
+    today_revenue_cents: orders.filter((o) => o.at.slice(0, 10) === now.toISOString().slice(0, 10)).reduce((s, o) => s + o.amount_cents, 0),
+    month: { revenue_cents, days_elapsed: now.getDate(), last_month: { label: "Novembre", revenue_cents: 42350 } },
+    conversion: 68,
+    users_per_pass: (users.length / Math.max(1, tickets.length)).toFixed(1),
+  });
+});
+
+app.get("/admin/users", auth, adminOnly, (req, res) => {
+  const q = (req.query.q || "").toLowerCase();
+  res.json({ users: users.filter((u) => !q || u.email.includes(q) || u.name.toLowerCase().includes(q)).map((u) => ({ ...safeUser(u), banned: !!u.banned, paid: !!u.paid })) });
+});
+
+app.post("/admin/users/:id/ban", auth, adminOnly, (req, res) => { const u = users.find((x) => x.id == req.params.id); if (!u) return res.status(404).json({ error: "Introuvable" }); u.banned = true; audit("ban", u.email); res.json({ success: true }); });
+app.post("/admin/users/:id/unban", auth, adminOnly, (req, res) => { const u = users.find((x) => x.id == req.params.id); if (!u) return res.status(404).json({ error: "Introuvable" }); u.banned = false; audit("unban", u.email); res.json({ success: true }); });
+app.delete("/admin/users/:id", auth, adminOnly, (req, res) => { const i = users.findIndex((x) => x.id == req.params.id); if (i < 0) return res.status(404).json({ error: "Introuvable" }); audit("delete-user", users[i].email); users.splice(i, 1); res.json({ success: true }); });
+app.post("/admin/users/:id/paid", auth, adminOnly, (req, res) => { const u = users.find((x) => x.id == req.params.id); if (!u) return res.status(404).json({ error: "Introuvable" }); u.paid = !u.paid; audit("toggle-paid", u.email); res.json({ success: true, paid: u.paid }); });
+app.post("/admin/users/:id/mock-subscription", auth, adminOnly, (req, res) => {
+  const u = users.find((x) => x.id == req.params.id); if (!u) return res.status(404).json({ error: "Introuvable" });
+  tickets.unshift({ id: "MOCK-" + uid(), user_id: u.id, product_id: "rtc-monthly", title: "RTC - Mensuel - Régulier", count: 1, status: "active", purchased_at: new Date().toISOString(), valid_until: new Date(Date.now() + 30 * 86400000).toISOString(), validated: false });
+  audit("mock-subscription", u.email);
+  res.json({ success: true });
+});
+
+app.get("/admin/invites", auth, adminOnly, (req, res) => res.json({ invites }));
+app.post("/admin/invites", auth, adminOnly, (req, res) => {
+  const { code, max_uses, expires_at } = req.body || {};
+  let c = code || crypto.randomBytes(4).toString("hex").toUpperCase();
+  if (invites.some((x) => x.code === c)) return res.status(409).json({ error: "Ce code d'invitation existe déjà" });
+  invites.push({ code: c, created_by: req.user.id, uses: 0, max_uses: max_uses || null, expires_at: expires_at || null, active: true });
+  audit("create-invite", c);
+  res.json({ success: true, invite: { code: c } });
+});
+app.delete("/admin/invites/:code", auth, adminOnly, (req, res) => {
+  const i = invites.findIndex((x) => x.code === req.params.code);
+  if (i >= 0) invites.splice(i, 1);
+  res.json({ success: true });
+});
+
+app.get("/admin/analytics", auth, adminOnly, (req, res) => {
+  const byProduct = {};
+  for (const o of orders) byProduct[o.product_id] = (byProduct[o.product_id] || 0) + o.amount_cents;
+  res.json({
+    revenue_by_product: byProduct,
+    passes_sold: orders.length,
+    daily: Array.from({ length: 7 }, (_, i) => ({ day: i, revenue_cents: Math.floor(Math.random() * 8000) })),
+    total_users: users.length,
+  });
+});
+
+app.get("/admin/credits", auth, adminOnly, (req, res) => res.json({ users: users.map(safeUser) }));
+app.post("/admin/credits", auth, adminOnly, (req, res) => {
+  const { email, amount, note } = req.body || {};
+  const u = findUser(email);
+  if (!u) return res.status(404).json({ error: "Utilisateur introuvable" });
+  u.credits = (u.credits || 0) + Number(amount || 0);
+  audit("award-credits", `${email} +${amount} (${note || ""})`);
+  res.json({ success: true, user: safeUser(u) });
+});
+
+app.get("/admin/affiliates", auth, adminOnly, (req, res) => {
+  res.json({
+    affiliates: users.filter((u) => u.referred_by || u.role === "user").slice(0, 10).map((u) => ({ ...safeUser(u), referrals: Math.floor(Math.random() * 8), earned_cents: Math.floor(Math.random() * 5000) })),
+    payouts: affiliatePayouts,
+  });
+});
+app.post("/admin/affiliates/:id/payout", auth, adminOnly, (req, res) => {
+  const p = affiliatePayouts.find((x) => x.id == req.params.id);
+  if (p) { p.status = req.body.action === "approve" ? "paid" : "rejected"; }
+  res.json({ success: true });
+});
+
+app.get("/admin/announcements", auth, adminOnly, (req, res) => res.json({ announcements }));
+app.post("/admin/announcements", auth, adminOnly, (req, res) => {
+  const { title, content } = req.body || {};
+  announcements.unshift({ id: uid(), title, content, active: true, created_at: new Date().toISOString().slice(0, 10) });
+  audit("announcement", title);
+  res.json({ success: true });
+});
+app.delete("/admin/announcements/:id", auth, adminOnly, (req, res) => {
+  const i = announcements.findIndex((a) => a.id == req.params.id);
+  if (i >= 0) announcements.splice(i, 1);
+  res.json({ success: true });
+});
+
+app.get("/admin/disconnects", auth, adminOnly, (req, res) => res.json({ logs: disconnectLogs }));
+app.get("/admin/logs", auth, adminOnly, (req, res) => res.json({ logs: auditLogs }));
+app.delete("/admin/logs", auth, adminOnly, (req, res) => { auditLogs.length = 0; res.json({ success: true }); });
+
+app.get("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ entries: [] }));
+app.post("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ success: true, message: "Dot colors updated successfully!" }));
+
+app.get("/admin/settings", auth, adminOnly, (req, res) => res.json({ features }));
+app.put("/admin/settings", auth, adminOnly, (req, res) => {
+  const { feature, enabled } = req.body || {};
+  if (feature in features) { features[feature] = !!enabled; audit("feature-toggle", `${feature}=${enabled}`); }
+  res.json({ features });
+});
+
+app.post("/admin/renewals/remind", auth, adminOnly, (req, res) => res.json({ success: true, message: "Rappels envoyés", count: 3 }));
+
+// ---------------------------------------------------------------------------
+// Divers
+// ---------------------------------------------------------------------------
+app.get("/", (req, res) => res.json({ name: "GhostPass Clone API", status: "ok", docs: "/endpoints" }));
+app.get("/endpoints", (req, res) => {
+  res.json({
+    auth: ["POST /auth/register", "POST /auth/login/start", "POST /auth/login/verify", "GET /auth/me", "POST /auth/logout", "POST /auth/forgot-password", "POST /auth/reset-password"],
+    tickets: ["GET /tickets", "GET /tickets/:id", "POST /tickets/:id/validate", "GET /v/:data"],
+    store: ["GET /products", "GET /cart", "POST /cart", "DELETE /cart/:product_id", "POST /checkout"],
+    user: ["GET /users/day-pass-status.php", "GET /users/subscription-stripe.php", "PUT /profile", "PUT /profile/password", "PUT /profile/email", "GET /affiliate", "GET /videos", "GET /colors", "GET /users/list"],
+    admin: ["GET /admin/stats", "GET/POST/DELETE /admin/users*", "GET/POST /admin/invites", "GET /admin/analytics", "GET/POST /admin/credits", "GET /admin/affiliates", "GET/POST /admin/announcements", "GET /admin/disconnects", "GET/PUT /admin/settings"],
+  });
+});
+
+app.listen(PORT, () => {
+  console.log(`\n  GhostPass Clone API → http://localhost:${PORT}\n`);
+  console.log("  Comptes démo :");
+  console.log("    User : demo@ghostpass.test / demo1234");
+  console.log("    Admin: admin@ghostpass.test / admin1234\n");
+});
