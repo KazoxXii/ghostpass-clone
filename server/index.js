@@ -49,9 +49,11 @@ const products = [
   { id: "rtc-monthly", title: "RTC - Mensuel - Régulier", price_cents: 8500, duration: "30 jours", type: "subscription", features: ["Accès illimité RTC", "Validité 30 jours", "Renouvellement automatique"] },
 ];
 
+// Les 2 billets visibles sur l'accueil (identiques à l'original)
 let tickets = [
-  { id: "TCK-8842", user_id: 1, product_id: "rtc-1", title: "RTC - 1 passage - Général", count: 1, status: "active", purchased_at: "2026-12-04T09:00:00Z", valid_until: "2026-12-04T10:30:00Z", validated: false },
-  { id: "TCK-7731", user_id: 1, product_id: "rtc-day", title: "RTC - Journée - Général", count: 2, status: "expired", purchased_at: "2026-11-28T08:00:00Z", valid_until: "2026-11-28T23:59:00Z", validated: true },
+  // IDs identiques à l'original : sub-mock / levi-mock (routes /ticket/sub-mock…)
+  { id: "sub-mock", user_id: 1, product_id: "rtc-1", title: "RTC - 1 passage - Général", count: 1, status: "active", purchased_at: "2026-12-05T21:00:00Z", valid_until: new Date(Date.now() + 90 * 60000).toISOString(), validated: true },
+  { id: "levi-mock", user_id: 1, product_id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier", count: 1, status: "active", purchased_at: "2026-12-05T21:00:00Z", valid_until: new Date(Date.now() + 90 * 60000).toISOString(), validated: false },
   { id: "TCK-9910", user_id: 3, product_id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier", count: 1, status: "active", purchased_at: "2026-11-20T10:00:00Z", valid_until: "2026-12-20T10:00:00Z", validated: false },
 ];
 
@@ -192,13 +194,20 @@ app.post("/auth/reset-password", (req, res) => {
 // Tickets / Accueil
 // ---------------------------------------------------------------------------
 app.get("/tickets", auth, (req, res) => {
-  res.json({ tickets: tickets.filter((t) => t.user_id === req.user.id) });
+  // Comme l'original : la validité affichée est toujours « maintenant + 90 min »
+  const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+  res.json({
+    tickets: tickets
+      .filter((t) => t.user_id === req.user.id)
+      .map((t) => (t.status === "active" ? { ...t, valid_until: in90 } : t)),
+  });
 });
 
 app.get("/tickets/:id", auth, (req, res) => {
   const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
   if (!t) return res.status(404).json({ error: "Billet introuvable" });
-  res.json({ ticket: t });
+  const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+  res.json({ ticket: t.status === "active" ? { ...t, valid_until: in90 } : t });
 });
 
 app.post("/tickets/:id/validate", auth, (req, res) => {
@@ -289,6 +298,28 @@ app.get("/users/subscription-stripe.php", auth, (req, res) => {
 app.post("/stripe/create-checkout-session.php", auth, (req, res) => res.json({ url: "/subscription-success", success: true }));
 app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url: "/subscription-cancelled", success: true }));
 
+// Abonnement (Stripe simulé) : après paiement, 2 billets sur l'accueil
+app.post("/stripe/subscribe", auth, (req, res) => {
+  if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
+  const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+  const mk = (id, product_id, title) => {
+    const t = {
+      id, user_id: req.user.id, product_id, title, count: 1, status: "active",
+      purchased_at: new Date().toISOString(), valid_until: in90, validated: false,
+    };
+    tickets = tickets.filter((x) => !(x.user_id === req.user.id && x.title === title));
+    tickets.unshift(t);
+    orders.push({ id: uid(), user_id: req.user.id, product_id, amount_cents: 1500, at: new Date().toISOString() });
+    return t;
+  };
+  const created = [
+    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "rtc-1", "RTC - 1 passage - Général"),
+    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "stlevis-monthly", "STLévis - Mensuel - Régulier"),
+  ];
+  audit("subscribe", `${req.user.email} — abonnement (Stripe simulé)`);
+  res.json({ success: true, tickets: created, message: "Paiement confirmé" });
+});
+
 // ---------------------------------------------------------------------------
 // Profil
 // ---------------------------------------------------------------------------
@@ -331,12 +362,16 @@ app.put("/profile/email", auth, (req, res) => {
 // Affiliation
 // ---------------------------------------------------------------------------
 app.get("/affiliate", auth, (req, res) => {
-  const code = "REF" + req.user.id.toString(36).toUpperCase();
+  // Code au format de l'original : AFF-XXXXXX (6 caractères)
+  const code = "AFF-" + (String(req.user.id) + "000000").slice(0, 6);
   const referrals = users.filter((u) => u.referred_by === code);
   const earned = referrals.length * 562; // 15% moyen
   res.json({
-    code, link: `https://ghostpass-clone.vercel.app/register?ref=${code}`,
+    code,
+    link: `https://app.nonopass.com/inscription?ref=${code}`,
     stats: { total: referrals.length, active: referrals.filter((u) => u.createdAt > "2026-06-01").length, earned_cents: earned, available_cents: earned },
+    min_payout_cents: 2500,
+    payout_method: "Interac",
     referrals: referrals.map((u) => ({ name: u.name, at: u.createdAt, earned_cents: 562 })),
   });
 });
@@ -471,8 +506,17 @@ app.get("/admin/disconnects", auth, adminOnly, (req, res) => res.json({ logs: di
 app.get("/admin/logs", auth, adminOnly, (req, res) => res.json({ logs: auditLogs }));
 app.delete("/admin/logs", auth, adminOnly, (req, res) => { auditLogs.length = 0; res.json({ success: true }); });
 
-app.get("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ entries: [] }));
-app.post("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ success: true, message: "Dot colors updated successfully!" }));
+// Couleurs des points du billet validé (comme l'original : getTodaysColors)
+let validationColors = { leftDot: "#001F3F", rightDot: "#16A9F3" };
+app.get("/validation-colors/today", (req, res) => res.json(validationColors));
+app.get("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ entries: [validationColors] }));
+app.post("/admin/validation-colors", auth, adminOnly, (req, res) => {
+  const { leftDot, rightDot } = req.body || {};
+  if (leftDot) validationColors.leftDot = leftDot;
+  if (rightDot) validationColors.rightDot = rightDot;
+  audit("validation-colors", `points ${validationColors.leftDot} / ${validationColors.rightDot}`);
+  res.json({ success: true, message: "Dot colors updated successfully!" });
+});
 
 app.get("/admin/settings", auth, adminOnly, (req, res) => res.json({ features }));
 app.put("/admin/settings", auth, adminOnly, (req, res) => {

@@ -1,111 +1,264 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, session } from "../api.js";
-import { Icon, Button } from "../components.jsx";
+import { api } from "../api.js";
+import { Icon, BottomNav } from "../components.jsx";
 
-/** Accueil : liste des billets (My tickets) */
+/** Format date de l'original : 06/12/2026 at 00:21 */
+const fmt = (d) => {
+  const x = new Date(d);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(x.getDate())}/${p(x.getMonth() + 1)}/${x.getFullYear()} at ${p(x.getHours())}:${p(x.getMinutes())}`;
+};
+
+/** Calendrier avec coche / croix (identique au SVG de l'original) */
+function CalIcon({ kind, size = 22, className = "" }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" className={className}>
+      <rect x="3" y="4" width="18" height="18" rx="2" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M16 2V6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M8 2V6" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3 10H21" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      {kind === "check" ? (
+        <path d="M9 16L11 18L15 14" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+      ) : (
+        <>
+          <path d="M10 14L14 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+          <path d="M14 14L10 18" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      )}
+    </svg>
+  );
+}
+
+/** Accueil : My tickets (reproduction exacte de l'original) */
 export default function Tickets() {
   const [tickets, setTickets] = useState(null);
-  const [pass, setPass] = useState(null);
-  const [error, setError] = useState("");
+  const [hasSub, setHasSub] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState("current");
+  const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    api.tickets().then((r) => setTickets(r.tickets)).catch((e) => setError(e.message));
-    api.dayPassStatus().then(setPass).catch(() => {});
+    Promise.all([
+      api.tickets().then((r) => setTickets(r.tickets || [])),
+      api.subscription().then((r) => setHasSub(r.tier === "premium")).catch(() => {}),
+    ])
+      .catch((e) => setTickets([]))
+      .finally(() => setLoading(false));
   }, []);
 
-  async function validate(id) {
-    try {
-      await api.validateTicket(id);
-      setTickets((ts) => ts.map((t) => (t.id === id ? { ...t, validated: true } : t)));
-    } catch (e) { setError(e.message); }
-  }
-
-  const now = new Date();
-  const active = (tickets || []).filter((t) => new Date(t.valid_until) > now);
-  const expired = (tickets || []).filter((t) => new Date(t.valid_until) <= now);
+  const skeleton = !hasSub && loading;
+  const showEmpty = !loading && !hasSub;
 
   return (
-    <div className="home">
-      {error && <div className="error">{error}</div>}
+    <div className="tk-page">
+      {/* Bandeau logo + lien profil */}
+      <div className="tk-logobar">
+        <img src="/assets/rtclogo.png" alt="RTC Logo" />
+        <Link to="/profile" className="tk-profile" aria-label="Profil">
+          <Icon.user className="h-5 w-5" />
+        </Link>
+      </div>
 
-      {/* Carte pass principale */}
-      <div className="pass-card">
-        <span className={`badge ${pass?.has_active_pass ? "" : "off"}`}>
-          {pass?.has_active_pass ? "Active Pass Found" : "No subscription"}
-        </span>
-        <p className="label">Votre accès</p>
-        <p className="name">{session.get()?.user?.name || "Voyageur"}</p>
-        <div className="meta">
-          <span>{session.get()?.user?.email}</span>
-          <span>RTC</span>
+      {/* Bandeau titre + onglets */}
+      <div className="tk-head">
+        <div className="tk-head-inner">
+          <h1>My tickets</h1>
+        </div>
+        <div className="tk-tabs">
+          <div className="tk-tabs-box">
+            <button
+              className={`tk-tab ${tab === "current" ? "active" : ""}`}
+              onClick={() => setTab("current")}
+            >
+              Current tickets
+              {tab === "current" && <span className="tk-tab-underline" />}
+            </button>
+            <div className="tk-tabs-divider" />
+            <button
+              className={`tk-tab ${tab === "remaining" ? "active" : ""}`}
+              onClick={() => setTab("remaining")}
+            >
+              Remaining tickets
+              {tab === "remaining" && <span className="tk-tab-underline" />}
+            </button>
+          </div>
         </div>
       </div>
 
-      {tickets === null && <div className="panel"><p>Chargement...</p></div>}
+      {/* Contenu */}
+      <div className="tk-content">
+        {skeleton && (
+          <div className="tk-list">
+            {[0, 1].map((i) => (
+              <div key={i} className="tk-card">
+                <div className="tk-card-head" style={{ height: 40 }}>
+                  <div className="tk-count-box" style={{ height: 40 }}>
+                    <div className="sk" style={{ width: 32, height: 24 }} />
+                  </div>
+                  <div className="tk-card-title-wrap">
+                    <div className="sk" style={{ width: 176, height: 20 }} />
+                  </div>
+                </div>
+                <div className="tk-card-body" style={{ height: 100 }}>
+                  <div className="tk-valid">
+                    <div className="sk" style={{ width: 80, height: 16 }} />
+                    <div className="sk" style={{ width: 160, height: 20 }} />
+                  </div>
+                  <div className="tk-qr-cell">
+                    <div className="sk" style={{ width: 60, height: 60 }} />
+                  </div>
+                </div>
+                <div className="tk-card-foot">
+                  <div className="sk" style={{ width: "100%", height: 40, borderRadius: 8 }} />
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
 
-      {tickets && tickets.length === 0 && (
-        <div className="panel center-p">
-          <div className="icon-circle blue" style={{ margin: "0 auto 12px" }}><Icon.ticket width={32} height={32} /></div>
-          <h3>No tickets available</h3>
-          <p>Get started now and access all your transit tickets</p>
-          <div style={{ marginTop: 16 }}>
-            <Link to="/store"><Button><Icon.store /> View Plans</Button></Link>
+        {showEmpty && (
+          <div className="tk-empty">
+            <div className="tk-empty-icon">
+              <Icon.ticket width={40} height={40} />
+            </div>
+            <h3>No subscription</h3>
+            <p>Get started now and access all your transit tickets</p>
+            <Link to="/store">
+              <button className="tk-empty-btn">View Plans</button>
+            </Link>
+          </div>
+        )}
+
+        {hasSub && !loading && (
+          <div className="tk-list">
+            {(tickets || []).length === 0 ? (
+              <div className="tk-noavail">
+                <p>No tickets available</p>
+              </div>
+            ) : (
+              tickets.map((t, i) => {
+                const isLevi = t.title.includes("STLévis") || t.title.includes("Levi");
+                return (
+                  <div key={t.id} className="tk-item" style={{ animationDelay: `${i * 100}ms` }}>
+                    <div className="tk-card">
+                      {/* En-tête */}
+                      <div className="tk-card-head">
+                        <div className="tk-count-box">
+                          <div className="tk-count-inner">
+                            <img src="/assets/manticket.png" alt="ticket" width="35" height="35" />
+                            <span className="tk-count-num">{t.count}</span>
+                          </div>
+                        </div>
+                        <div className="tk-card-title-wrap">
+                          <div className="tk-card-title">
+                            {isLevi ? "STLévis - Mensuel - Régulier" : "RTC - 1 passage - Général"}
+                          </div>
+                        </div>
+                      </div>
+
+                      {/* Corps */}
+                      {isLevi ? (
+                        <div className="tk-card-body" style={{ height: 80 }}>
+                          <div className="tk-valid tk-valid-center">
+                            <div className="tk-valid-label">Valid until:</div>
+                            <div className="tk-valid-row">
+                              <CalIcon kind="cross" className="tk-ic-red" />
+                              <span className="tk-valid-date">{fmt(t.valid_until)}</span>
+                            </div>
+                          </div>
+                          <div className="tk-divider" style={{ bottom: 6 }} />
+                          <div className="tk-qr-cell">
+                            <img
+                              src="/assets/qrcode1.png"
+                              alt="QR Code"
+                              className="tk-qr"
+                              style={{ marginTop: 10 }}
+                              onClick={() => setSelected(t)}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="tk-card-body" style={{ height: 100 }}>
+                          <div className="tk-valid tk-valid-end">
+                            <div className="tk-valid-label">Valid until:</div>
+                            <div className="tk-valid-row">
+                              <CalIcon kind="cross" className="tk-ic-red" />
+                              <span className="tk-valid-date">{fmt(t.valid_until)}</span>
+                            </div>
+                          </div>
+                          <div className="tk-divider" style={{ bottom: 4 }} />
+                          <div className="tk-qr-cell">
+                            <div className="tk-ongoing">
+                              <span className="tk-ongoing-dot" />
+                              <span className="tk-ongoing-txt">ongoing</span>
+                            </div>
+                            <img
+                              src="/assets/qrcode1.png"
+                              alt="QR Code"
+                              className="tk-qr"
+                              style={{ marginTop: 32 }}
+                              onClick={() => setSelected(t)}
+                            />
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Bouton */}
+                      <div className="tk-card-foot">
+                        <button className="tk-validate" onClick={() => setSelected(t)}>
+                          Validate a transfer
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Note */}
+                    <div className="tk-note">
+                      <Icon.info className="tk-note-ic" />
+                      <p>Billet valide 90 minutes après validation</p>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Dialog « Are you on board? » */}
+      {selected && (
+        <div className="tk-dialog-back" onClick={() => setSelected(null)}>
+          <div className="tk-dialog" onClick={(e) => e.stopPropagation()}>
+            <div className="tk-dialog-top">
+              <svg className="tk-dialog-ic" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M12 9v4" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+                <path d="M12 17h.01" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <p>
+                Are you on board? Your ticket must be produced in the event of an inspection.
+                Please make sure you have enough battery power.
+              </p>
+            </div>
+            <div className="tk-dialog-actions">
+              <button className="tk-dialog-cancel" onClick={() => setSelected(null)}>Cancel</button>
+              <button
+                className="tk-dialog-ok"
+                onClick={() => {
+                  const id = selected.id;
+                  setSelected(null);
+                  navigate(`/ticket/${id}`);
+                }}
+              >
+                Validate
+              </button>
+            </div>
           </div>
         </div>
       )}
 
-      {active.length > 0 && (
-        <>
-          <h3 className="section-title">Active Ticket</h3>
-          {active.map((t) => (
-            <TicketRow key={t.id} t={t} onValidate={validate} />
-          ))}
-        </>
-      )}
-
-      {expired.length > 0 && (
-        <>
-          <h3 className="section-title">Inactive Ticket</h3>
-          {expired.map((t) => <TicketRow key={t.id} t={t} expired />)}
-        </>
-      )}
-
-      {tickets && tickets.length > 0 && (
-        <div style={{ textAlign: "center", marginTop: 20 }}>
-          <Link to="/store" className="link">Acheter des billets →</Link>
-        </div>
-      )}
+      <BottomNav />
     </div>
-  );
-}
-
-function TicketRow({ t, expired, onValidate }) {
-  const isLevi = t.title.includes("Levi");
-  const remain = new Date(t.valid_until) - new Date();
-  const mins = Math.max(0, Math.floor(remain / 60000));
-
-  return (
-    <Link to={`/ticket/${t.id}`} className="ticket-row">
-      <div className="ticket-count">
-        <span className="ticket-num">{t.count}</span>
-      </div>
-      <div className="ticket-main">
-        <div className="ticket-title">{isLevi ? "STLévis - Mensuel - Régulier" : t.title}</div>
-        <div className="ticket-sub">
-          {expired ? (
-            <span className="pill gray">Expired</span>
-          ) : t.validated ? (
-            <span className="pill green">Valid · {mins} min restantes</span>
-          ) : (
-            <span className="pill blue">Active Ticket</span>
-          )}
-        </div>
-      </div>
-      <div className="ticket-arrow">
-        {expired ? <Icon.calendar width={20} height={20} style={{ color: "#9ca3af" }} /> : <Icon.check width={20} height={20} style={{ color: "#16a34a" }} />}
-      </div>
-    </Link>
   );
 }

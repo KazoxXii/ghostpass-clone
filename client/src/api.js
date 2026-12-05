@@ -49,6 +49,7 @@ export const api = {
   dayPassStatus: () => request("/users/day-pass-status.php", { headers: auth() }),
   subscription: () => request("/users/subscription-stripe.php", { headers: auth() }),
   createCheckout: () => request("/stripe/create-checkout-session.php", { method: "POST", headers: auth() }),
+  subscribe: () => request("/stripe/subscribe", { method: "POST", headers: auth() }),
 
   // --- Profil ---
   updateProfile: (d) => request("/profile", { method: "PUT", headers: auth(), body: JSON.stringify(d) }),
@@ -65,6 +66,7 @@ export const api = {
   videos: () => request("/videos", { headers: auth() }),
   createVideo: (title, duration) => request("/videos", { method: "POST", headers: auth(), body: JSON.stringify({ title, duration }) }),
   colors: () => request("/colors"),
+  todaysColors: () => request("/validation-colors/today"),
   usersList: () => request("/users/list", { headers: auth() }),
 
   // --- Admin ---

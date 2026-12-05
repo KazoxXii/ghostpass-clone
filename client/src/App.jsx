@@ -43,6 +43,8 @@ import AdminFix from "./pages/admin/Fix.jsx";
 const BARS = ["/login", "/register", "/reset-password"];
 // Pages autonomes, SANS barres
 const STANDALONE = ["/subscription-success", "/subscription-cancelled"];
+// Pages app autonomes (bandeaux propres : accueil + vue de validation)
+const APP_STANDALONE = (p) => p === "/" || p.startsWith("/ticket/");
 // Pages app connues (le reste → 404 autonome)
 const KNOWN_APP = ["/", "/cart", "/store", "/more", "/profile", "/videos", "/affiliate", "/users", "/colors", "/403"];
 
@@ -111,8 +113,10 @@ export default function App() {
   }, []);
 
   const isBars = BARS.includes(loc.pathname);
-  const isStandalone = STANDALONE.includes(loc.pathname) || loc.pathname.startsWith("/v/");
-  const isPublic = isBars || isStandalone;
+  const isPureStandalone = STANDALONE.includes(loc.pathname) || loc.pathname.startsWith("/v/");
+  const isAppStandalone = APP_STANDALONE(loc.pathname);
+  const isStandalone = isPureStandalone || isAppStandalone;
+  const isPublic = isBars || isPureStandalone;
 
   if (checking && !isPublic) {
     return (
@@ -126,12 +130,14 @@ export default function App() {
     );
   }
 
-  // --- Pages autonomes : SANS barres (success, cancelled, /v/) ---
+  // --- Pages autonomes : SANS barres (accueil, billet, success, /v/) ---
   if (isStandalone) {
     return (
       <SessionCtx.Provider value={{ user, setUser }}>
         <CartProvider>
           <Routes>
+            <Route path="/" element={<Protected><Tickets /></Protected>} />
+            <Route path="/ticket/:id" element={<Protected><TicketDetail /></Protected>} />
             <Route path="/subscription-success" element={<SubscriptionSuccess />} />
             <Route path="/subscription-cancelled" element={<SubscriptionCancelled />} />
             <Route path="/v/:data" element={<Validate />} />
