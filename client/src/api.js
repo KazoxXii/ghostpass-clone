@@ -1,6 +1,7 @@
 // Client API — tous les endpoints du clone
 // Préfixe /api : le proxy Vite retire le préfixe avant d'envoyer à localhost:4000
-const P = "/api";
+// En production (Vercel), VITE_API_URL pointe vers l'API déployée (ex: Render)
+const P = import.meta.env.VITE_API_URL || "/api";
 
 async function request(path, options = {}) {
   const res = await fetch(P + path, {
