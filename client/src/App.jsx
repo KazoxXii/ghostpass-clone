@@ -147,6 +147,19 @@ export default function App() {
     );
   }
 
+  // --- Programme d'affiliation : page autonome (bandeau + titre propres) ---
+  if (loc.pathname === "/affiliate") {
+    return (
+      <SessionCtx.Provider value={{ user, setUser }}>
+        <CartProvider>
+          <Routes>
+            <Route path="/affiliate" element={<Protected><Affiliate /></Protected>} />
+          </Routes>
+        </CartProvider>
+      </SessionCtx.Provider>
+    );
+  }
+
   // --- Pages publiques avec bandeaux (logo + titre + contenu centré) ---
   if (isBars) {
     const t = PUBLIC_TITLES[loc.pathname];

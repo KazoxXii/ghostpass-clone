@@ -1,109 +1,85 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { api, session } from "../api.js";
-import { Icon, Error, Success, Button } from "../components.jsx";
+import { Icon, Error, Success, ChangePasswordModal } from "../components.jsx";
 
-/** Mon compte : profil, photo, email, mot de passe */
+/** Mon compte : carte Account (PREMIUM), déconnexion, réglages */
 export default function Profile() {
   const { user } = session.get() || {};
-  const [name, setName] = useState(user?.name || "");
-  const [snapchat, setSnapchat] = useState(user?.snapchat || "");
+  const navigate = useNavigate();
   const [photo, setPhoto] = useState(user?.photo || "");
   const [showPhoto, setShowPhoto] = useState(false);
-  const [showEmail, setShowEmail] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
-  const [newEmail, setNewEmail] = useState("");
-  const [currentPwd, setCurrentPwd] = useState("");
-  const [newPwd, setNewPwd] = useState("");
+  const [showBilling, setShowBilling] = useState(false);
+  const [showSupport, setShowSupport] = useState(false);
+  const [showAbout, setShowAbout] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [sub, setSub] = useState(null);
 
   function flash(m) { setMsg(m); setError(""); setTimeout(() => setMsg(""), 3000); }
-
-  async function saveProfile(e) {
-    e.preventDefault(); setLoading(true);
-    try {
-      const r = await api.updateProfile({ name, snapchat });
-      const s = session.get(); s.user = r.user; session.set(s, localStorage.getItem("gp_token"));
-      flash("Profil mis à jour");
-    } catch (err) { setError(err.message); } finally { setLoading(false); }
-  }
 
   async function savePhoto(initials) {
     try {
       const r = await api.updatePhoto(initials);
-      const s = session.get(); s.user = r.user; session.set(s, localStorage.getItem("gp_token"));
+      const s = session.get(); s.user = r.user; session.set(s, localStorage.getItem("np_token"));
       setPhoto(initials); setShowPhoto(false); flash("Photo mise à jour");
     } catch (err) { setError(err.message); }
   }
 
-  async function saveEmail(e) {
-    e.preventDefault(); setLoading(true);
-    try {
-      await api.updateEmail(newEmail, currentPwd);
-      setShowEmail(false); setNewEmail(""); setCurrentPwd(""); flash("Confirmation sent");
-    } catch (err) { setError(err.message); } finally { setLoading(false); }
+  async function openBilling() {
+    setShowBilling(true);
+    if (!sub) {
+      try { const r = await api.subscription(); setSub(r.subscription); } catch {}
+    }
   }
 
-  async function savePassword(e) {
-    e.preventDefault(); setLoading(true);
-    try {
-      await api.updatePassword(currentPwd, newPwd);
-      setShowPwd(false); setCurrentPwd(""); setNewPwd(""); flash("Password updated");
-    } catch (err) { setError(err.message); } finally { setLoading(false); }
+  function logout() {
+    session.clear();
+    navigate("/login", { replace: true });
   }
 
-  const initials = (name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+  const initials = (user?.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
   return (
     <div className="home">
       <Error>{error}</Error>
       <Success>{msg}</Success>
 
-      {/* En-tête profil */}
-      <div className="profile-head">
-        <button className="avatar-lg" onClick={() => setShowPhoto(true)}>
-          {photo || initials}
-        </button>
-        <div>
-          <div style={{ fontSize: 22, fontWeight: 800, color: "#164194" }}>{name}</div>
-          <div style={{ color: "#6b7280", fontSize: 14 }}>{user?.email}</div>
-          <div className="pill blue" style={{ marginTop: 8 }}>
-            {user?.role === "admin" ? "Admin" : "Membre"} · Solde {((user?.credits || 0) / 100).toFixed(2)} $
+      {/* ---------- Carte Account ---------- */}
+      <div className="panel account-card">
+        <div className="account-head">
+          <button className="avatar-lg" onClick={() => setShowPhoto(true)}>
+            {photo || initials}
+          </button>
+          <div className="account-id">
+            <div className="account-name">
+              {user?.name}
+              <span className="pill premium">PREMIUM</span>
+            </div>
+            <div className="account-email">{user?.email}</div>
+            <div className="account-client">Client ID : {String(user?.id || 1).padStart(6, "0")}</div>
           </div>
         </div>
-      </div>
-
-      {/* Infos */}
-      <form onSubmit={saveProfile} className="panel">
-        <h3>Account</h3>
-        <div className="field">
-          <label>Nom complet</label>
-          <div className="input-wrap"><input value={name} onChange={(e) => setName(e.target.value)} required /></div>
-        </div>
-        <div className="field">
-          <label>Nom d'utilisateur Snapchat</label>
-          <div className="input-wrap">
-            <input value={snapchat} onChange={(e) => setSnapchat(e.target.value)} placeholder="votre_snapchat" />
-          </div>
-        </div>
-        <Button type="submit" loading={loading}><Icon.check /> Enregistrer</Button>
-      </form>
-
-      {/* Actions rapides */}
-      <div className="tile-grid">
-        <button className="tile" onClick={() => setShowPhoto(true)}>
-          <span className="tile-icon"><Icon.camera /></span><span>Ma photo</span>
-        </button>
-        <button className="tile" onClick={() => setShowEmail(true)}>
-          <span className="tile-icon"><Icon.mail /></span><span>Change Email</span>
-        </button>
-        <button className="tile" onClick={() => setShowPwd(true)}>
-          <span className="tile-icon"><Icon.lock /></span><span>Change Password</span>
+        <button className="logout-red" onClick={logout}>
+          <Icon.logout /> Se déconnecter
         </button>
       </div>
 
-      {/* Modale photo */}
+      {/* ---------- Réglages ---------- */}
+      <div className="section-label">Settings</div>
+      <div className="settings-list">
+        <Row icon={<Icon.lock />} label="Password"
+          sub="Modifier votre mot de passe" onClick={() => setShowPwd(true)} />
+        <Row icon={<Icon.credit />} label="Billing"
+          sub="Abonnement et factures" onClick={openBilling} />
+        <Row icon={<Icon.help />} label="Contact Support"
+          sub="Réponse sous 24 h" onClick={() => setShowSupport(true)} />
+        <Row icon={<Icon.info />} label="About"
+          sub="Version, conditions, confidentialité" onClick={() => setShowAbout(true)} />
+      </div>
+
+      {/* ---------- Modale photo ---------- */}
       {showPhoto && (
         <div className="modal-backdrop" onClick={() => setShowPhoto(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
@@ -115,60 +91,98 @@ export default function Profile() {
                 <button key={p} className="avatar-option" onClick={() => savePhoto(p)}>{p}</button>
               ))}
             </div>
-            <Button onClick={() => savePhoto("")}>Utiliser les initiales</Button>
+            <button className="btn" onClick={() => savePhoto("")}>Utiliser les initiales</button>
           </div>
         </div>
       )}
 
-      {/* Modale email */}
-      {showEmail && (
-        <div className="modal-backdrop" onClick={() => setShowEmail(false)}>
+      {/* ---------- Modale Change Password ---------- */}
+      <ChangePasswordModal open={showPwd} onClose={() => setShowPwd(false)} />
+
+      {/* ---------- Modale Billing ---------- */}
+      {showBilling && (
+        <div className="modal-backdrop" onClick={() => setShowBilling(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setShowEmail(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Change Email</h3>
-            <form onSubmit={saveEmail}>
-              <div className="field">
-                <label>New Email</label>
-                <div className="input-wrap">
-                  <input type="email" value={newEmail} onChange={(e) => setNewEmail(e.target.value)} required autoFocus />
-                </div>
-              </div>
-              <div className="field">
-                <label>Current Email / Mot de passe</label>
-                <div className="input-wrap">
-                  <input type="password" value={currentPwd} onChange={(e) => setCurrentPwd(e.target.value)} required />
-                </div>
-              </div>
-              <Button type="submit" loading={loading}><Icon.mail /> Confirmer</Button>
-            </form>
+            <button className="modal-close" onClick={() => setShowBilling(false)}>✕</button>
+            <h3 style={{ color: "#164194", marginTop: 0 }}>Billing</h3>
+            <div className="billing-row">
+              <span>Plan</span>
+              <strong className="premium-text">PREMIUM</strong>
+            </div>
+            <div className="billing-row">
+              <span>Statut</span>
+              <span className="pill green">{sub ? "Actif" : "Actif"}</span>
+            </div>
+            <div className="billing-row">
+              <span>Prochain paiement</span>
+              <strong>
+                {sub?.valid_until
+                  ? new Date(sub.valid_until).toLocaleDateString("fr-FR")
+                  : "06/01/2027"}
+              </strong>
+            </div>
+            <div className="billing-row">
+              <span>Moyen de paiement</span>
+              <strong>Interac e-Transfer</strong>
+            </div>
+            <button className="btn" style={{ marginTop: 16 }}
+              onClick={() => { setShowBilling(false); navigate("/store"); }}>
+              <Icon.credit /> Gérer mon abonnement
+            </button>
           </div>
         </div>
       )}
 
-      {/* Modale mot de passe */}
-      {showPwd && (
-        <div className="modal-backdrop" onClick={() => setShowPwd(false)}>
+      {/* ---------- Modale Support ---------- */}
+      {showSupport && (
+        <div className="modal-backdrop" onClick={() => setShowSupport(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setShowPwd(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Change Password</h3>
-            <form onSubmit={savePassword}>
-              <div className="field">
-                <label>Mot de passe actuel</label>
-                <div className="input-wrap">
-                  <input type="password" value={currentPwd} onChange={(e) => setCurrentPwd(e.target.value)} required autoFocus />
-                </div>
-              </div>
-              <div className="field">
-                <label>New Password</label>
-                <div className="input-wrap">
-                  <input type="password" value={newPwd} onChange={(e) => setNewPwd(e.target.value)} required minLength={6} />
-                </div>
-              </div>
-              <Button type="submit" loading={loading}><Icon.lock /> Mettre à jour</Button>
-            </form>
+            <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
+            <h3 style={{ color: "#164194", marginTop: 0 }}>Contact Support</h3>
+            <p style={{ color: "#6b7280", fontSize: 14 }}>Need help? Add me on Snapchat.</p>
+            <p style={{ fontWeight: 700, color: "#164194", fontSize: 18 }}>@ghost_passs</p>
+            <p className="hint">L'admin vous répond en général sous 24 h.</p>
+            <button className="btn" style={{ marginTop: 14 }} onClick={() => setShowSupport(false)}>
+              Fermer
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ---------- Modale About ---------- */}
+      {showAbout && (
+        <div className="modal-backdrop" onClick={() => setShowAbout(false)}>
+          <div className="modal" onClick={(e) => e.stopPropagation()}>
+            <button className="modal-close" onClick={() => setShowAbout(false)}>✕</button>
+            <h3 style={{ color: "#164194", marginTop: 0 }}>About</h3>
+            <p style={{ fontWeight: 800, fontSize: 22, color: "#164194", margin: "0 0 4px" }}>
+              Nono<span style={{ color: "#183977" }}>Pass</span>
+            </p>
+            <p className="hint">Version 1.0.0 • All rights reserved</p>
+            <p style={{ color: "#6b7280", fontSize: 14 }}>
+              Vos billets, vos abonnements et vos récompenses — au même endroit.
+            </p>
+            <div className="billing-row"><span>Conditions d'utilisation</span><span className="link">Voir</span></div>
+            <div className="billing-row"><span>Politique de confidentialité</span><span className="link">Voir</span></div>
+            <button className="btn" style={{ marginTop: 14 }} onClick={() => setShowAbout(false)}>
+              Fermer
+            </button>
           </div>
         </div>
       )}
     </div>
+  );
+}
+
+function Row({ icon, label, sub, onClick }) {
+  return (
+    <button className="setting-row settings-row" onClick={onClick}>
+      <span className="settings-icon">{icon}</span>
+      <span className="settings-text">
+        <span className="settings-label">{label}</span>
+        <span className="settings-sub">{sub}</span>
+      </span>
+      <span className="settings-chevron"><Icon.arrowRight /></span>
+    </button>
   );
 }

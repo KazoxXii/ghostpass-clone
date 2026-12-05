@@ -1,5 +1,7 @@
+import { useState } from "react";
 import { NavLink, Link, useLocation } from "react-router-dom";
 import { useCart } from "./state.jsx";
+import { api } from "./api.js";
 
 /** Icônes SVG du site (style lucide) */
 export const Icon = {
@@ -299,4 +301,79 @@ export const Success = ({ children }) => (children ? <div className="success">{c
 /** Pied de page légal */
 export function Footer() {
   return <div className="app-footer">Version 1.0.0 • All rights reserved</div>;
+}
+
+/**
+ * Modale « Change Password » — Current / New / Confirm + Cancel / Save
+ * (spécification client ; l'original utilisait un lien envoyé par email)
+ */
+export function ChangePasswordModal({ open, onClose }) {
+  const [current, setCurrent] = useState("");
+  const [pwd, setPwd] = useState("");
+  const [confirm, setConfirm] = useState("");
+  const [error, setError] = useState("");
+  const [msg, setMsg] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  if (!open) return null;
+
+  async function submit(e) {
+    e.preventDefault();
+    setError(""); setMsg("");
+    if (pwd !== confirm) return setError("Les mots de passe ne correspondent pas");
+    if (pwd.length < 6) return setError("Le mot de passe doit contenir au moins 6 caractères");
+    setLoading(true);
+    try {
+      await api.updatePassword(current, pwd);
+      setMsg("Mot de passe mis à jour");
+      setTimeout(() => {
+        setCurrent(""); setPwd(""); setConfirm(""); setMsg("");
+        onClose();
+      }, 1100);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>
+        <button className="modal-close" onClick={onClose} aria-label="Fermer">✕</button>
+        <h3 style={{ color: "#164194", marginTop: 0 }}>Change Password</h3>
+        <Error>{error}</Error>
+        <Success>{msg}</Success>
+        <form onSubmit={submit}>
+          <div className="field">
+            <label htmlFor="cp-current">Current Password</label>
+            <div className="input-wrap">
+              <input id="cp-current" type="password" value={current} autoFocus required
+                onChange={(e) => setCurrent(e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="cp-new">New Password</label>
+            <div className="input-wrap">
+              <input id="cp-new" type="password" value={pwd} minLength={6} required
+                onChange={(e) => setPwd(e.target.value)} />
+            </div>
+          </div>
+          <div className="field">
+            <label htmlFor="cp-confirm">Confirm New Password</label>
+            <div className="input-wrap">
+              <input id="cp-confirm" type="password" value={confirm} minLength={6} required
+                onChange={(e) => setConfirm(e.target.value)} />
+            </div>
+          </div>
+          <div className="modal-actions">
+            <button type="button" className="btn modal-cancel" onClick={onClose}>Cancel</button>
+            <button type="submit" className="btn" disabled={loading}>
+              {loading ? "..." : "Save"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 }

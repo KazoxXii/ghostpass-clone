@@ -50,6 +50,7 @@ export default function Register() {
   return (
     <>
       <div className="brand">
+        <div className="brand-icon" aria-hidden="true">N</div>
         <h2>Nono<span>Pass</span></h2>
         <p>Créez votre compte gratuitement</p>
       </div>

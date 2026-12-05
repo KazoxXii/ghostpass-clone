@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, session } from "../api.js";
-import { Icon, Error } from "../components.jsx";
+import { session } from "../api.js";
+import { Icon, ChangePasswordModal } from "../components.jsx";
 
 /** Menu "More" — grille d'accès rapide */
 export default function More() {
@@ -10,23 +10,10 @@ export default function More() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [showSupport, setShowSupport] = useState(false);
   const [showPwd, setShowPwd] = useState(false);
-  const [pwd, setPwd] = useState("");
-  const [msg, setMsg] = useState("");
-  const [error, setError] = useState("");
 
   useEffect(() => {
     if (user?.role === "admin") setIsAdmin(true);
   }, [user]);
-
-  async function changePassword(e) {
-    e.preventDefault();
-    setError(""); setMsg("");
-    try {
-      await api.updatePassword(pwd, pwd);
-      setMsg("Password updated");
-      setShowPwd(false); setPwd("");
-    } catch (err) { setError(err.message); }
-  }
 
   function logout() {
     session.clear();
@@ -35,9 +22,6 @@ export default function More() {
 
   return (
     <div className="home">
-      <Error>{error}</Error>
-      {msg && <div className="success">{msg}</div>}
-
       {/* Compte */}
       <div className="section-label">My account</div>
       <div className="tile-grid">
@@ -89,24 +73,8 @@ export default function More() {
         Version 1.0.0 • All rights reserved
       </div>
 
-      {/* Modale mot de passe */}
-      {showPwd && (
-        <div className="modal-backdrop" onClick={() => setShowPwd(false)}>
-          <div className="modal" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close" onClick={() => setShowPwd(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Change Password</h3>
-            <form onSubmit={changePassword}>
-              <div className="field">
-                <label>Nouveau mot de passe</label>
-                <div className="input-wrap">
-                  <input type="password" value={pwd} onChange={(e) => setPwd(e.target.value)} required minLength={6} autoFocus />
-                </div>
-              </div>
-              <button className="btn" type="submit"><Icon.check /> Mettre à jour</button>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* Modale mot de passe (Current / New / Confirm) */}
+      <ChangePasswordModal open={showPwd} onClose={() => setShowPwd(false)} />
 
       {/* Modale support */}
       {showSupport && (

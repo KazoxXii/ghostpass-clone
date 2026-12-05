@@ -313,9 +313,9 @@ app.post("/stripe/subscribe", auth, (req, res) => {
     return t;
   };
   const created = [
-    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "rtc-1", "RTC - 1 passage - Général"),
     mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "stlevis-monthly", "STLévis - Mensuel - Régulier"),
-  ];
+    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "rtc-1", "RTC - 1 passage - Général"),
+  ].reverse(); // RTC en 1er position sur l'accueil, comme l'original
   audit("subscribe", `${req.user.email} — abonnement (Stripe simulé)`);
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
