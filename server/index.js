@@ -140,12 +140,46 @@ const sessions = new Map();
 
 const makeToken = () => crypto.randomBytes(24).toString("hex");
 const makeCode = () => String(Math.floor(100000 + Math.random() * 900000));
+
+// ---------------------------------------------------------------------------
+// Tokens d'accès signés (stateless)
+// Les sessions n'existent plus seulement en mémoire : un token reste valide
+// même après un redémarrage de l'API (déploiement, réveil après veille).
+// Autant de personnes que voulu peuvent rester connectées sur le même compte.
+// ---------------------------------------------------------------------------
+const TOKEN_SECRET = process.env.TOKEN_SECRET || "nonopass-access-secret-v1";
+const TOKEN_TTL = 30 * 24 * 60 * 60 * 1000; // 30 jours
+const revokedTokens = new Set();
+
+function signToken(email) {
+  const payload = Buffer.from(JSON.stringify({ e: email, iat: Date.now(), exp: Date.now() + TOKEN_TTL })).toString("base64url");
+  const sig = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  return payload + "." + sig;
+}
+function verifyToken(token) {
+  if (typeof token !== "string" || !token.includes(".")) return null;
+  const i = token.lastIndexOf(".");
+  const payload = token.slice(0, i), sig = token.slice(i + 1);
+  const expected = crypto.createHmac("sha256", TOKEN_SECRET).update(payload).digest("base64url");
+  if (sig.length !== expected.length) return null;
+  if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (!p.e || !p.exp || p.exp < Date.now()) return null;
+    return p.e;
+  } catch { return null; }
+}
+// Un token est valide s'il est en mémoire (anciens tokens) ou signé (nouveaux)
+function tokenEmail(token) {
+  if (!token || revokedTokens.has(token)) return null;
+  return sessions.get(token) || verifyToken(token);
+}
 const findUser = (email) => users.find((u) => u.email.toLowerCase() === String(email || "").toLowerCase());
 const audit = (action, detail = "") => auditLogs.unshift({ id: uid(), action, detail, at: new Date().toISOString() });
 
 function auth(req, res, next) {
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const email = sessions.get(token);
+  const email = tokenEmail(token);
   if (!email) {
     // L'original s'authentifie côté admin avec une clé API (en-tête x-admin-key)
     const adminKey = req.headers["x-admin-key"];
@@ -154,6 +188,7 @@ function auth(req, res, next) {
     return res.status(401).json({ error: "Non authentifié" });
   }
   req.user = findUser(email);
+  if (!req.user) return res.status(401).json({ error: "Non authentifié" });
   req.token = token;
   next();
 }
@@ -161,8 +196,8 @@ function auth(req, res, next) {
 // (GET /users/day-pass-status.php?userEmail=… sans token)
 function authOptional(req, res, next) {
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  const email = sessions.get(token);
-  if (email) { req.user = findUser(email); req.token = token; return next(); }
+  const email = tokenEmail(token);
+  if (email) { const u = findUser(email); if (u) { req.user = u; req.token = token; return next(); } }
   const u = findUser(req.query.userEmail);
   if (u) { req.user = u; req.token = null; return next(); }
   return res.status(401).json({ error: "Non authentifié" });
@@ -216,7 +251,7 @@ app.post("/auth/login/start", (req, res) => {
   if (!user || user.password !== String(password || "")) return res.status(401).json({ error: "Email ou mot de passe invalide" });
 
   if (deviceTrustToken && deviceTrustToken === "trusted-" + user.email) {
-    const access_token = makeToken(), refresh_token = makeToken();
+    const access_token = signToken(user.email), refresh_token = makeToken();
     sessions.set(access_token, user.email);
     return res.json({ trusted: true, access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
   }
@@ -234,7 +269,7 @@ app.post("/auth/login/verify", (req, res) => {
   if (String(code) !== pending.code) return res.status(401).json({ error: "Incorrect or expired code" });
   pendingLogins.delete(pendingToken);
   const user = findUser(pending.email);
-  const access_token = makeToken(), refresh_token = makeToken();
+  const access_token = signToken(user.email), refresh_token = makeToken();
   sessions.set(access_token, user.email);
   res.json({ access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
 });
@@ -244,7 +279,7 @@ function safeUser(u) {
 }
 
 app.get("/auth/me", auth, (req, res) => res.json({ user: safeUser(req.user) }));
-app.post("/auth/logout", auth, (req, res) => { sessions.delete(req.token); res.json({ success: true }); });
+app.post("/auth/logout", auth, (req, res) => { if (req.token) { sessions.delete(req.token); revokedTokens.add(req.token); } res.json({ success: true }); });
 
 app.post("/auth/forgot-password", (req, res) => {
   const { email } = req.body || {};
@@ -774,7 +809,7 @@ app.all("/admin/dev-login.php", (req, res) => {
   const email = req.query.email || (req.body || {}).email || "admin@nonopass.test";
   const user = findUser(email) || users.find((u) => u.role === "admin");
   if (!user) return res.status(404).json({ error: "Utilisateur introuvable" });
-  const access_token = makeToken();
+  const access_token = signToken(user.email);
   sessions.set(access_token, user.email);
   audit("dev-login", user.email);
   res.json({ access_token, user: safeUser(user) });
