@@ -1,10 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../api.js";
-import { useCart } from "../state.jsx";
-import { Icon, Error, Success } from "../components.jsx";
-
-const money = (c) => `$${(c / 100).toFixed(2)}`;
+import { Icon, Error } from "../components.jsx";
 
 /**
  * Lien Stripe réel du compte client.
@@ -35,42 +32,15 @@ const PLANS = [
   },
 ];
 
-const DESC = {
-  day_pass: "Billet numérique, validé à bord en un scan.",
-  subscription: "Abonnement avec renouvellement automatique.",
-};
-
 /** Boutique : forfaits + abonnements */
 export default function Store() {
-  const [products, setProducts] = useState([]);
-  const [selected, setSelected] = useState(null);
   const [tab, setTab] = useState("general");
   const [code, setCode] = useState("");
   const [applied, setApplied] = useState(null);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [loading, setLoading] = useState(true);
   const [paying, setPaying] = useState("");
-  const { refresh } = useCart();
   const navigate = useNavigate();
-
-  useEffect(() => {
-    api.products()
-      .then((r) => setProducts(r.products))
-      .catch((e) => setError(e.message))
-      .finally(() => setLoading(false));
-  }, []);
-
-  async function add(p) {
-    setError(""); setMsg("");
-    try {
-      await api.addToCart(p.id);
-      await refresh();
-      setMsg(`${p.title} ajouté au panier !`);
-      setSelected(null);
-      setTimeout(() => setMsg(""), 2500);
-    } catch (e) { setError(e.message); }
-  }
 
   function applyPromo() {
     setError(""); setMsg("");
@@ -105,8 +75,6 @@ export default function Store() {
       setPaying("");
     }
   }
-
-  if (loading) return <div className="home"><div className="panel"><p>Chargement...</p></div></div>;
 
   return (
     <div className="home store-page">
@@ -180,49 +148,7 @@ export default function Store() {
         )}
       </div>
 
-      {/* ---------- Billets (catalogue) ---------- */}
-      <div className="section-title">Billets</div>
-      {products.map((p) => (
-        <div key={p.id} className="product-card store-product" onClick={() => setSelected(p)}>
-          <div className="product-head">
-            <div className="product-info">
-              <div className="product-title">{p.title}</div>
-              <div className="product-duration">{p.duration}</div>
-            </div>
-            <div className="product-price">{money(p.price_cents)}</div>
-            <button
-              className="product-info-btn"
-              aria-label="Détails"
-              onClick={(e) => { e.stopPropagation(); setSelected(p); }}
-            >
-              <Icon.info />
-            </button>
-          </div>
-        </div>
-      ))}
-
-      {/* Modale détail produit */}
-      {selected && (
-        <div className="modal-backdrop" onClick={() => setSelected(null)}>
-          <div className="modal store-modal" onClick={(e) => e.stopPropagation()}>
-            <button className="modal-close store-modal-x" onClick={() => setSelected(null)}>✕</button>
-            <div className="store-modal-title">{selected.title}</div>
-            <div className="store-modal-price">{money(selected.price_cents)}</div>
-            <div className="store-modal-dur">{selected.duration}</div>
-            <p className="store-modal-desc">
-              {DESC[selected.type] || "Billet numérique NonoPass."}
-            </p>
-            <ul className="store-modal-feats">
-              {(selected.features || []).slice(0, 3).map((f, i) => (
-                <li key={i}><Icon.check className="feat-icon" /> {f}</li>
-              ))}
-            </ul>
-            <button className="btn store-modal-cta" onClick={() => add(selected)}>
-              Add to cart
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Modale détail produit retirée : la boutique ne vend plus les billets */}
     </div>
   );
 }

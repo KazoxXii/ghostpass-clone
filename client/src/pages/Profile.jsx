@@ -143,7 +143,7 @@ export default function Profile() {
             <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
             <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Contact Support</h3>
             <p style={{ color: "#6b7280", fontSize: 14 }}>Need help? Add me on Snapchat.</p>
-            <p style={{ fontWeight: 700, color: "var(--brand)", fontSize: 18 }}>@ghost_passs</p>
+            <p style={{ fontWeight: 700, color: "var(--brand)", fontSize: 18 }}>@nonopass_help</p>
             <p className="hint">L'admin vous répond en général sous 24 h.</p>
             <button className="btn" style={{ marginTop: 14 }} onClick={() => setShowSupport(false)}>
               Fermer

@@ -25,19 +25,12 @@ export default function More() {
       {/* Compte */}
       <div className="section-label">My account</div>
       <div className="tile-grid">
-        <Tile icon={<Icon.camera />} label="Ma photo" to="/profile" />
-        <Tile icon={<Icon.video />} label="Vidéos" to="/videos" />
         <Tile icon={<Icon.lock />} label="Password" onClick={() => setShowPwd(true)} />
-      </div>
-
-      <div className="tile-grid">
         <Tile icon={<Icon.heart />} label="Affiliate" to="/affiliate" />
         <Tile icon={<Icon.help />} label="Support" onClick={() => setShowSupport(true)} />
-        <Tile icon={<Icon.users />} label="Communauté" to="/users" />
       </div>
 
       <div className="tile-grid">
-        <Tile icon={<Icon.palette />} label="Couleurs" to="/colors" />
         <Tile icon={<Icon.user />} label="Mon compte" to="/profile" />
         <Tile icon={<Icon.logout />} label="Déconnexion" onClick={logout} danger />
       </div>
@@ -83,7 +76,7 @@ export default function More() {
             <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
             <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Need help?</h3>
             <p style={{ color: "#6b7280" }}>Contactez-nous — ajoutons-nous sur Snapchat.</p>
-            <p style={{ fontWeight: 700, color: "var(--brand)" }}>ghost_passs</p>
+            <p style={{ fontWeight: 700, color: "var(--brand)" }}>nonopass_help</p>
             <p className="hint">L'admin vous contactera sur Snapchat pour finaliser le paiement.</p>
           </div>
         </div>
