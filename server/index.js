@@ -619,16 +619,62 @@ app.get("/admin/disconnects", auth, adminOnly, (req, res) => res.json({ logs: di
 app.get("/admin/logs", auth, adminOnly, (req, res) => res.json({ logs: auditLogs }));
 app.delete("/admin/logs", auth, adminOnly, (req, res) => { auditLogs.length = 0; res.json({ success: true }); });
 
-// Couleurs des points du billet validé (comme l'original : getTodaysColors)
-// Couleurs relevées sur la vidéo de référence (points orange/rouge qui tournent)
-let validationColors = { leftDot: "#EF4F13", rightDot: "#FF3930" };
-app.get("/validation-colors/today", (req, res) => res.json(validationColors));
-app.get("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ entries: [validationColors] }));
+// Couleurs des points du billet validé (comme l'original : getTodaysColors).
+// L'original lit la table Supabase `validation_colors` filtrée sur la date du
+// jour (fuseau ET) avec fallback #ef4444/#ef4444 — on fait pareil, sur la
+// même table, pour que les ronds soient toujours ceux du site GhostPass.
+const SUPA_URL = "https://xwxjbujhndcvxexqowmw.supabase.co";
+const SUPA_KEY =
+  "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh3eGpidWpobmRjdnhleHFvd213Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3NTQ3ODA0NTUsImV4cCI6MjA3MDM1NjQ1NX0.sZJkWAlF8lkq6CFJoBXE_jXl78uhmhZ3pvYXfwbEKv4";
+const DOT_DEFAULT = { leftDot: "#ef4444", rightDot: "#ef4444" }; // getDefaultColors() de l'original
+
+function getETDate() {
+  // Même règle que getETDate() de l'original : date sur le fuseau New_York
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/New_York",
+    year: "numeric", month: "2-digit", day: "2-digit",
+  }).format(new Date());
+}
+
+let dotCache = { date: null, colors: null, at: 0 };
+let dotOverride = null; // réglage manuel depuis /admin/validation-colors
+
+async function fetchTodaysDotColors() {
+  if (dotOverride) return dotOverride;
+  const date = getETDate();
+  if (dotCache.date === date && dotCache.colors && Date.now() - dotCache.at < 60_000) {
+    return dotCache.colors;
+  }
+  try {
+    const r = await fetch(
+      `${SUPA_URL}/rest/v1/validation_colors?date=eq.${date}&select=left_color,right_color`,
+      { headers: { apikey: SUPA_KEY, Authorization: `Bearer ${SUPA_KEY}` }, signal: AbortSignal.timeout(8000) },
+    );
+    if (r.ok) {
+      const rows = await r.json();
+      if (rows && rows[0] && rows[0].left_color && rows[0].right_color) {
+        const colors = { leftDot: rows[0].left_color, rightDot: rows[0].right_color };
+        dotCache = { date, colors, at: Date.now() };
+        return colors;
+      }
+      // Pas d'entrée pour aujourd'hui → défaut de l'original, mais on ne
+      // re-tent pas la base plus d'une fois par minute.
+      dotCache = { date, colors: dotCache.colors || DOT_DEFAULT, at: Date.now() };
+      return dotCache.colors;
+    }
+  } catch (e) {
+    // réseau indisponible : on retombe sur le dernier résultat connu
+  }
+  return dotCache.colors || DOT_DEFAULT;
+}
+
+app.get("/validation-colors/today", async (req, res) => res.json(await fetchTodaysDotColors()));
+app.get("/admin/validation-colors", auth, adminOnly, async (req, res) =>
+  res.json({ entries: [await fetchTodaysDotColors()] }));
 app.post("/admin/validation-colors", auth, adminOnly, (req, res) => {
   const { leftDot, rightDot } = req.body || {};
-  if (leftDot) validationColors.leftDot = leftDot;
-  if (rightDot) validationColors.rightDot = rightDot;
-  audit("validation-colors", `points ${validationColors.leftDot} / ${validationColors.rightDot}`);
+  dotOverride = { leftDot: leftDot || DOT_DEFAULT.leftDot, rightDot: rightDot || DOT_DEFAULT.rightDot };
+  audit("validation-colors", `points ${dotOverride.leftDot} / ${dotOverride.rightDot}`);
   res.json({ success: true, message: "Dot colors updated successfully!" });
 });
 

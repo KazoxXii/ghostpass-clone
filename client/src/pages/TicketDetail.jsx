@@ -268,7 +268,8 @@ export default function TicketDetail() {
         {/* Points suivant le doigt */}
         {touch && colorsReady && (
           <div className="tv-touch" style={{ left: `${touch.x}px`, top: `${touch.y}px`, transform: "translate(-50%, -50%)" }}>
-            <div className="tv-logo-circle" style={{ boxShadow: "none" }}>
+            {/* Cercle transparent (l'original : logo-circle sans bg-white) */}
+            <div className="tv-logo-circle" style={{ boxShadow: "none", background: "transparent" }}>
               <div className="rotate-container-fast">
                 <div className="dot dot-touch dot-left" style={{ backgroundColor: dotLeft }} />
                 <div className="dot dot-touch dot-right" style={{ backgroundColor: dotRight }} />
