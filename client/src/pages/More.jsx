@@ -76,7 +76,10 @@ export default function More() {
             <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
             <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Need help?</h3>
             <p style={{ color: "#6b7280" }}>Contactez-nous — ajoutons-nous sur Snapchat.</p>
-            <p style={{ fontWeight: 700, color: "var(--brand)" }}>nonopass_help</p>
+            <p style={{ fontWeight: 700, color: "var(--brand)" }}>
+              <a href="https://snapchat.com/t/Yw7z4ST9" target="_blank" rel="noopener noreferrer"
+                style={{ color: "inherit", textDecoration: "underline" }}>nonopass_help</a>
+            </p>
             <p className="hint">L'admin vous contactera sur Snapchat pour finaliser le paiement.</p>
           </div>
         </div>
