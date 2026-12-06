@@ -72,7 +72,7 @@ export default function Credits() {
               <div style={{ fontWeight: 600 }}>{u.name}</div>
               <div className="hint">{u.email}</div>
             </div>
-            <strong style={{ color: "#164194" }}>{((u.credits || 0) / 100).toFixed(2)} $</strong>
+            <strong style={{ color: "var(--brand)" }}>{((u.credits || 0) / 100).toFixed(2)} $</strong>
           </div>
         ))}
       </div>

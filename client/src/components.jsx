@@ -341,7 +341,7 @@ export function ChangePasswordModal({ open, onClose }) {
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal" onClick={(e) => e.stopPropagation()}>
         <button className="modal-close" onClick={onClose} aria-label="Fermer">✕</button>
-        <h3 style={{ color: "#164194", marginTop: 0 }}>Change Password</h3>
+        <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Change Password</h3>
         <Error>{error}</Error>
         <Success>{msg}</Success>
         <form onSubmit={submit}>

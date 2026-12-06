@@ -8,6 +8,7 @@ import { LogoBar, TitleBar, BottomNav, Footer } from "./components.jsx";
 import Login from "./pages/Login.jsx";
 import Register from "./pages/Register.jsx";
 import ResetPassword from "./pages/ResetPassword.jsx";
+import Dev from "./pages/Dev.jsx";
 import Validate from "./pages/Validate.jsx";
 import { SubscriptionSuccess, SubscriptionCancelled } from "./pages/SubscriptionSuccess.jsx";
 import NotFound from "./pages/NotFound.jsx";
@@ -42,7 +43,7 @@ import AdminFix from "./pages/admin/Fix.jsx";
 // Pages avec bandeaux (structure identique à l'original)
 const BARS = ["/login", "/register", "/reset-password"];
 // Pages autonomes, SANS barres
-const STANDALONE = ["/subscription-success", "/subscription-cancelled"];
+const STANDALONE = ["/subscription-success", "/subscription-cancelled", "/dev"];
 // Pages app autonomes (bandeaux propres : accueil + vue de validation)
 const APP_STANDALONE = (p) => p === "/" || p.startsWith("/ticket/");
 // Pages app connues (le reste → 404 autonome)
@@ -141,6 +142,8 @@ export default function App() {
             <Route path="/subscription-success" element={<SubscriptionSuccess />} />
             <Route path="/subscription-cancelled" element={<SubscriptionCancelled />} />
             <Route path="/v/:data" element={<Validate />} />
+            {/* /dev — page autonome « DEV - Check Pass Expiry » (sans barres, comme l'original) */}
+            <Route path="/dev" element={<Dev />} />
           </Routes>
         </CartProvider>
       </SessionCtx.Provider>

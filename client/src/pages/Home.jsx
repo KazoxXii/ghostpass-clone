@@ -54,7 +54,7 @@ export default function Home() {
   return (
     <div className="home">
       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 20 }}>
-        <h2 style={{ margin: 0, color: "#164194", fontSize: 24, fontWeight: 800 }}>
+        <h2 style={{ margin: 0, color: "var(--brand)", fontSize: 24, fontWeight: 800 }}>
           Bonjour, {data?.user?.name?.split(" ")[0] || "voyageur"}
         </h2>
         <button

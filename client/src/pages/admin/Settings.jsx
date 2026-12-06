@@ -47,7 +47,7 @@ export default function Settings() {
       {SETTINGS.filter((s) => s.key in features).map((s) => (
         <div key={s.key} className="setting-row">
           <div style={{ flex: 1 }}>
-            <div style={{ fontWeight: 700, color: "#164194" }}>{s.label}</div>
+            <div style={{ fontWeight: 700, color: "var(--brand)" }}>{s.label}</div>
             <div className="hint">{s.desc}</div>
           </div>
           <button

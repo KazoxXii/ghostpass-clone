@@ -81,9 +81,9 @@ export default function More() {
         <div className="modal-backdrop" onClick={() => setShowSupport(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Need help?</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Need help?</h3>
             <p style={{ color: "#6b7280" }}>Contactez-nous — ajoutons-nous sur Snapchat.</p>
-            <p style={{ fontWeight: 700, color: "#164194" }}>ghost_passs</p>
+            <p style={{ fontWeight: 700, color: "var(--brand)" }}>ghost_passs</p>
             <p className="hint">L'admin vous contactera sur Snapchat pour finaliser le paiement.</p>
           </div>
         </div>

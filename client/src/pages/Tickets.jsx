@@ -175,7 +175,7 @@ export default function Tickets() {
                               alt="QR Code"
                               className="tk-qr"
                               style={{ marginTop: 10 }}
-                              onClick={() => setSelected(t)}
+                              onClick={() => navigate(`/ticket/${t.id}`)}
                             />
                           </div>
                         </div>
@@ -199,7 +199,7 @@ export default function Tickets() {
                               alt="QR Code"
                               className="tk-qr"
                               style={{ marginTop: 32 }}
-                              onClick={() => setSelected(t)}
+                              onClick={() => navigate(`/ticket/${t.id}`)}
                             />
                           </div>
                         </div>

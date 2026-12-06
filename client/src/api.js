@@ -47,6 +47,7 @@ export const api = {
 
   // --- Pass / Abonnement ---
   dayPassStatus: () => request("/users/day-pass-status.php", { headers: auth() }),
+  dayPassStatusEmail: (email) => request(`/users/day-pass-status.php?userEmail=${encodeURIComponent(email)}`),
   subscription: () => request("/users/subscription-stripe.php", { headers: auth() }),
   createCheckout: () => request("/stripe/create-checkout-session.php", { method: "POST", headers: auth() }),
   subscribe: () => request("/stripe/subscribe", { method: "POST", headers: auth() }),

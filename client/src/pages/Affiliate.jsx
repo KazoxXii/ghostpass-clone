@@ -202,7 +202,7 @@ export default function Affiliate() {
         <div className="modal-backdrop" onClick={() => setShowPayout(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowPayout(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Demande de paiement</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Demande de paiement</h3>
             <form onSubmit={requestPayout}>
               <div className="field">
                 <label>Nom d'utilisateur Snapchat</label>

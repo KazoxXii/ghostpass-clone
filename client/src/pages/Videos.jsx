@@ -74,7 +74,7 @@ export default function Videos() {
         <div className="modal-backdrop" onClick={() => setShowCreate(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowCreate(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Créer une vidéo</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Créer une vidéo</h3>
             <form onSubmit={create}>
               <div className="field">
                 <label>Titre</label>

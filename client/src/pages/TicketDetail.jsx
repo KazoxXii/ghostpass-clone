@@ -230,7 +230,7 @@ export default function TicketDetail() {
         <div className="tv-header-inner">
           <button type="button" className="tv-back" onClick={() => navigate("/")} aria-label="Retour">
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path d="M15 18L9 12L15 6" stroke="#0A3A87" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              <path d="M15 18L9 12L15 6" stroke="var(--brand-deep)" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
           <div className="mx-auto" />
@@ -309,15 +309,19 @@ export default function TicketDetail() {
                 </div>
                 <div className="tv-divider" />
                 <div className="tv-qr-cell">
+                  {/* stopPropagation identique à l'original : sans ça, touchstart remonte
+                      au fond tv-bg (preventDefault) et le clic QR n'ouvre jamais la modale */}
                   <button
                     type="button"
                     aria-label="Show QR code"
                     className={`tv-qr-btn ${pressed ? "pressed" : ""}`}
-                    onMouseDown={() => setPressed(true)}
+                    onMouseDown={(e) => { e.stopPropagation(); setPressed(true); }}
                     onMouseUp={() => setPressed(false)}
                     onMouseLeave={() => setPressed(false)}
-                    onTouchStart={() => setPressed(true)}
-                    onTouchEnd={() => setPressed(false)}
+                    onTouchStart={(e) => { e.stopPropagation(); setPressed(true); }}
+                    onTouchEnd={(e) => { e.stopPropagation(); setPressed(false); setQrOpen(true); }}
+                    onTouchCancel={() => setPressed(false)}
+                    onDragStart={(e) => e.preventDefault()}
                     onClick={() => setQrOpen(true)}
                   >
                     <img src="/assets/qrcode1.png" alt="QR Code" className="tv-qr" draggable={false} />

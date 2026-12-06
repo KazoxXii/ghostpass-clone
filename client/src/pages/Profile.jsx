@@ -84,7 +84,7 @@ export default function Profile() {
         <div className="modal-backdrop" onClick={() => setShowPhoto(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowPhoto(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Ma photo</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Ma photo</h3>
             <p className="hint">Elle remplace le logo dans le rond du billet.</p>
             <div style={{ display: "flex", gap: 10, flexWrap: "wrap", margin: "16px 0" }}>
               {["👻", "🚌", "🎫", "⭐", "🔵", "🌙"].map((p) => (
@@ -104,7 +104,7 @@ export default function Profile() {
         <div className="modal-backdrop" onClick={() => setShowBilling(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowBilling(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Billing</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Billing</h3>
             <div className="billing-row">
               <span>Plan</span>
               <strong className="premium-text">PREMIUM</strong>
@@ -141,9 +141,9 @@ export default function Profile() {
         <div className="modal-backdrop" onClick={() => setShowSupport(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowSupport(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Contact Support</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Contact Support</h3>
             <p style={{ color: "#6b7280", fontSize: 14 }}>Need help? Add me on Snapchat.</p>
-            <p style={{ fontWeight: 700, color: "#164194", fontSize: 18 }}>@ghost_passs</p>
+            <p style={{ fontWeight: 700, color: "var(--brand)", fontSize: 18 }}>@ghost_passs</p>
             <p className="hint">L'admin vous répond en général sous 24 h.</p>
             <button className="btn" style={{ marginTop: 14 }} onClick={() => setShowSupport(false)}>
               Fermer
@@ -157,9 +157,9 @@ export default function Profile() {
         <div className="modal-backdrop" onClick={() => setShowAbout(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowAbout(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>About</h3>
-            <p style={{ fontWeight: 800, fontSize: 22, color: "#164194", margin: "0 0 4px" }}>
-              Nono<span style={{ color: "#183977" }}>Pass</span>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>About</h3>
+            <p style={{ fontWeight: 800, fontSize: 22, color: "var(--brand)", margin: "0 0 4px" }}>
+              Nono<span style={{ color: "var(--brand-dark)" }}>Pass</span>
             </p>
             <p className="hint">Version 1.0.0 • All rights reserved</p>
             <p style={{ color: "#6b7280", fontSize: 14 }}>

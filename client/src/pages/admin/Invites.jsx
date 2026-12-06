@@ -54,7 +54,7 @@ export default function Invites() {
       {invites.map((i, idx) => (
         <div key={`${i.code}-${idx}`} className="list-row">
           <div>
-            <code style={{ fontWeight: 800, color: "#164194", fontSize: 16 }}>{i.code}</code>
+            <code style={{ fontWeight: 800, color: "var(--brand)", fontSize: 16 }}>{i.code}</code>
             <div className="hint">
               {i.uses} utilisation{i.uses > 1 ? "s" : ""}
               {i.max_uses ? ` / ${i.max_uses}` : ""}
@@ -72,7 +72,7 @@ export default function Invites() {
         <div className="modal-backdrop" onClick={() => setShowCreate(false)}>
           <div className="modal" onClick={(e) => e.stopPropagation()}>
             <button className="modal-close" onClick={() => setShowCreate(false)}>✕</button>
-            <h3 style={{ color: "#164194", marginTop: 0 }}>Nouveau code d'invitation</h3>
+            <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Nouveau code d'invitation</h3>
             <form onSubmit={create}>
               <div className="field">
                 <label>Code (laisser vide = auto)</label>

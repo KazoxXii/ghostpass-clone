@@ -61,6 +61,14 @@ ghostpass-clone/
 
 ## Design relevé (valeurs exactes)
 
+### Thème jour / nuit (ajout client)
+- **Jour 7h→20h** : bleu d'origine (`#164194` / `#183977` / `#0f3b90`…)
+- **Nuit 20h→7h** : orange relevé sur la vidéo (`#EF4F13` / `#C9400E`…)
+- Bascule automatique via `client/src/theme.js` (classe `.theme-night` sur `<html>`,
+  variables CSS `--brand*` redéfinies dans `styles.css`), revérifiée toutes les 30 s.
+- Ne concerne que l'UI (barres, boutons, titres, modale QR…) — la photo de fond
+  de la vue de validation reste intacte.
+
 | Élément | Valeur |
 |---|---|
 | Barre logo | `#183977`, 54px |
@@ -79,7 +87,7 @@ ghostpass-clone/
 
 ---
 
-## Routes (30)
+## Routes (31)
 
 ### Publiques
 | Route | Page |
@@ -87,6 +95,7 @@ ghostpass-clone/
 | `/login` | Connexion 2 étapes (mot de passe → code 2FA + device trust) |
 | `/register` | Inscription (feature flag `invite_code_required`, `?ref=` parrainage) |
 | `/reset-password` | Mot de passe oublié (2 étapes, `?token=`) |
+| `/dev` | « DEV - Check Pass Expiry » — vérif de pass par email (autonome, sans barres) |
 | `/v/:data` | Validation publique d'un lien de billet |
 | `/subscription-success` | Paiement réussi |
 | `/subscription-cancelled` | Paiement annulé |
@@ -124,9 +133,11 @@ ghostpass-clone/
 
 ---
 
-## API reproduite (~45 endpoints)
+## API reproduite (100+ endpoints — audit automatique : 100 OK / 0 réel)
 
 Préfixe front : **`/api/*`** (proxy Vite → `localhost:4000`, préfixe retiré).
+Les chemins « .php » de l'original (`api2.ghostpass.org`) sont reproduits tels quels
++ réécrits vers les routes équivalentes par un middleware de compatibilité.
 
 ### Auth & features
 | Méthode | Endpoint | Rôle |
@@ -172,6 +183,23 @@ Préfixe front : **`/api/*`** (proxy Vite → `localhost:4000`, préfixe retiré
 | GET/POST | `/admin/validation-colors` |
 | GET/PUT | `/admin/settings` (toggle de feature flag) |
 | POST | `/admin/renewals/remind` |
+
+### Compatibilité `api2.ghostpass.org` (endpoints d'origine)
+| Méthode | Endpoint |
+|---|---|
+| GET | `/features/trial-status.php` |
+| GET | `/users/day-pass-status.php?userEmail=` (appel public, page `/dev`) |
+| POST | `/stripe/create-checkout-session-enhanced.php` · `/stripe/validate-coupon.php` (`NONOPASS`/`WELCOME10` 10 %, `BIENVENUE` 15 %) |
+| POST | `/api/subscriptions/:id/cancel` · `/api/subscriptions/:id/reactivate` |
+| POST/GET | `/interac/create-pending` · `/interac/check-status?code=` (paiement virement simulé : `matched` après 3 s) |
+| POST/GET | `/affiliate/generate-code.php` · `/affiliate/stats.php` · `/affiliate/request-payout.php` |
+| GET/POST | `/affiliate/validate-referral.php?code=` · `/affiliate/create-referral.php` |
+| GET | `/admin/dev-login.php?email=` (bypass démo) · `/admin/users/index.php` · `/admin/users/stats.php` · `/admin/analytics/passes.php` |
+| POST | `/admin/users/{ban,unban,paid,mock-subscription,delete}.php?id=` · `/admin/invites/send-email.php` |
+| GET/POST | `/admin/credits/manage.php` · `/admin/features/index.php` · `/admin/features/toggle.php` |
+| GET/POST | `/admin/affiliates/{list,stats,payouts}.php` · `POST /admin/affiliates/{add-balance,clear-balance,process-payout}.php` |
+| POST | `/admin/renewals/remind.php?days=` · `/admin/renewals/test.php` · `/admin/announcements.php` (GET/POST/DELETE `?id=`) |
+| — | L'admin d'origine s'authentifie avec l'en-tête **`x-admin-key`** (accepté = rôle admin) |
 
 ### Logique métier reproduite
 - **Login en 2 étapes** : mot de passe → code à 6 chiffres (2FA), `pendingToken`

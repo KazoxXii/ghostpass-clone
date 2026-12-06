@@ -19,6 +19,64 @@ app.use((req, res, next) => {
 });
 
 // ---------------------------------------------------------------------------
+// Compatibilité avec les chemins de l'original (api2.ghostpass.org) :
+// l'ancien front appelle des URLs « .php » ; on réécrit ces chemins vers les
+// routes équivalentes du clone pour que les deux APIs soient interchangeables.
+// (doit être enregistré AVANT les routes)
+// ---------------------------------------------------------------------------
+const SIMPLE_ALIAS = {
+  "/admin/analytics/passes.php": ["GET", "/admin/analytics"],
+  "/admin/users/index.php": ["GET", "/admin/users"],
+  "/admin/users/stats.php": ["GET", "/admin/stats"],
+  "/admin/credits/manage.php": [null, "/admin/credits"],
+  "/admin/features/index.php": ["GET", "/admin/settings"],
+  "/admin/features/toggle.php": ["PUT", "/admin/settings"],
+  "/admin/renewals/remind.php": ["POST", "/admin/renewals/remind"],
+  "/admin/renewals/test.php": ["POST", "/admin/renewals/remind"],
+  "/admin/announcements.php": [null, "/admin/announcements"],
+  "/admin/affiliates/list.php": ["GET", "/admin/affiliates"],
+  "/admin/affiliates/stats.php": ["GET", "/admin/affiliates"],
+  "/admin/affiliates/payouts.php": ["GET", "/admin/affiliates"],
+  "/stripe/create-checkout-session-enhanced.php": ["POST", "/stripe/create-checkout-session.php"],
+};
+// chemins avec ?id=… → /admin/users/:id/…
+const ID_ALIAS = {
+  "/admin/users/ban.php": ["POST", "/ban"],
+  "/admin/users/unban.php": ["POST", "/unban"],
+  "/admin/users/paid.php": ["POST", "/paid"],
+  "/admin/users/mock-subscription.php": ["POST", "/mock-subscription"],
+  "/admin/users/delete.php": ["DELETE", ""],
+};
+app.use((req, res, next) => {
+  const q = req.url.indexOf("?");
+  const path = q >= 0 ? req.url.slice(0, q) : req.url;
+  const search = q >= 0 ? req.url.slice(q) : "";
+  const qs = new URLSearchParams(search.slice(1));
+
+  // DELETE /admin/announcements.php?id=1 → DELETE /admin/announcements/1
+  if (path === "/admin/announcements.php" && req.method === "DELETE" && qs.get("id")) {
+    req.url = "/admin/announcements/" + encodeURIComponent(qs.get("id"));
+    return next();
+  }
+
+  const idm = ID_ALIAS[path];
+  if (idm && qs.get("id")) {
+    req.method = idm[0];
+    req.url = "/admin/users/" + encodeURIComponent(qs.get("id")) + idm[1];
+    return next();
+  }
+
+  const a = SIMPLE_ALIAS[path];
+  if (a) {
+    if (a[0]) req.method = a[0];
+    // la query string n'est transmise que pour les GET (ex: /admin/users?q=)
+    req.url = a[1] + (req.method === "GET" ? search : "");
+    return next();
+  }
+  next();
+});
+
+// ---------------------------------------------------------------------------
 // Base de données en mémoire
 // ---------------------------------------------------------------------------
 let nextId = 100;
@@ -88,10 +146,26 @@ const audit = (action, detail = "") => auditLogs.unshift({ id: uid(), action, de
 function auth(req, res, next) {
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const email = sessions.get(token);
-  if (!email) return res.status(401).json({ error: "Non authentifié" });
+  if (!email) {
+    // L'original s'authentifie côté admin avec une clé API (en-tête x-admin-key)
+    const adminKey = req.headers["x-admin-key"];
+    const admin = adminKey ? users.find((u) => u.role === "admin") : null;
+    if (admin) { req.user = admin; req.token = null; return next(); }
+    return res.status(401).json({ error: "Non authentifié" });
+  }
   req.user = findUser(email);
   req.token = token;
   next();
+}
+// Comme auth, mais accepte aussi l'appel public de l'original
+// (GET /users/day-pass-status.php?userEmail=… sans token)
+function authOptional(req, res, next) {
+  const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  const email = sessions.get(token);
+  if (email) { req.user = findUser(email); req.token = token; return next(); }
+  const u = findUser(req.query.userEmail);
+  if (u) { req.user = u; req.token = null; return next(); }
+  return res.status(401).json({ error: "Non authentifié" });
 }
 function adminOnly(req, res, next) {
   if (!req.user || req.user.role !== "admin") return res.status(403).json({ error: "Accès administrateur requis" });
@@ -285,12 +359,22 @@ app.post("/checkout", auth, (req, res) => {
 });
 
 // Abonnement (Stripe mock)
-app.get("/users/day-pass-status.php", auth, (req, res) => {
+// Original : GET /users/day-pass-status.php?userEmail=… (appel public depuis /dev)
+// et GET avec token depuis l'app. Le pass inclut product_type / expires_at
+// comme sur l'original (utilisés par la page /dev).
+app.get("/users/day-pass-status.php", authOptional, (req, res) => {
   const active = tickets.filter((t) => t.user_id === req.user.id && t.status === "active" && new Date(t.valid_until) > new Date());
-  res.json({ has_active_pass: active.length > 0, pass: active[0] || null });
+  const p = active[0] || null;
+  const product_type = p
+    ? (/monthly|mensuel/i.test(p.product_id + p.title) ? "monthly" : "day_pass")
+    : null;
+  res.json({
+    has_active_pass: active.length > 0,
+    pass: p ? { ...p, product_type, expires_at: p.valid_until } : null,
+  });
 });
 
-app.get("/users/subscription-stripe.php", auth, (req, res) => {
+app.get("/users/subscription-stripe.php", authOptional, (req, res) => {
   const sub = tickets.find((t) => t.user_id === req.user.id && t.title.includes("Mensuel") && new Date(t.valid_until) > new Date());
   res.json({ subscription: sub ? { status: "active", product: sub.title, valid_until: sub.valid_until } : null, tier: sub ? "premium" : "free", success: true });
 });
@@ -351,10 +435,11 @@ app.put("/profile/password", auth, (req, res) => {
 app.put("/profile/email", auth, (req, res) => {
   const { email, password } = req.body || {};
   if (req.user.password !== String(password || "")) return res.status(400).json({ error: "Mot de passe incorrect" });
-  if (findUser(email)) return res.status(409).json({ error: "Cet email est déjà utilisé" });
+  const target = String(email).toLowerCase();
+  if (target !== req.user.email && findUser(target)) return res.status(409).json({ error: "Cet email est déjà utilisé" });
   const old = req.user.email;
-  sessions.set(req.token, String(email).toLowerCase());
-  req.user.email = String(email).toLowerCase();
+  sessions.set(req.token, target);
+  req.user.email = target;
   audit("email-change", `${old} → ${req.user.email}`);
   res.json({ success: true, message: "Confirmation sent" });
 });
@@ -362,20 +447,22 @@ app.put("/profile/email", auth, (req, res) => {
 // ---------------------------------------------------------------------------
 // Affiliation
 // ---------------------------------------------------------------------------
-app.get("/affiliate", auth, (req, res) => {
+function affiliateData(u) {
   // Code au format de l'original : AFF-XXXXXX (6 caractères)
-  const code = "AFF-" + (String(req.user.id) + "000000").slice(0, 6);
-  const referrals = users.filter((u) => u.referred_by === code);
+  const code = "AFF-" + (String(u.id) + "000000").slice(0, 6);
+  const referrals = users.filter((x) => x.referred_by === code);
   const earned = referrals.length * 562; // 15% moyen
-  res.json({
+  return {
     code,
     link: `https://app.nonopass.com/inscription?ref=${code}`,
-    stats: { total: referrals.length, active: referrals.filter((u) => u.createdAt > "2026-06-01").length, earned_cents: earned, available_cents: earned },
+    stats: { total: referrals.length, active: referrals.filter((x) => x.createdAt > "2026-06-01").length, earned_cents: earned, available_cents: earned },
     min_payout_cents: 2500,
     payout_method: "Interac",
-    referrals: referrals.map((u) => ({ name: u.name, at: u.createdAt, earned_cents: 562 })),
-  });
-});
+    referrals: referrals.map((x) => ({ name: x.name, at: x.createdAt, earned_cents: 562 })),
+  };
+}
+
+app.get("/affiliate", auth, (req, res) => res.json(affiliateData(req.user)));
 
 app.post("/affiliate/payout", auth, (req, res) => {
   const { amount_cents } = req.body || {};
@@ -385,6 +472,31 @@ app.post("/affiliate/payout", auth, (req, res) => {
 });
 
 app.get("/affiliate/payouts", auth, (req, res) => res.json({ payouts: affiliatePayouts.filter((p) => p.user_id === req.user.id) }));
+
+// — Endpoints .php d'origine (service affiliation de api2.ghostpass.org) —
+app.post("/affiliate/generate-code.php", auth, (req, res) =>
+  res.json({ success: true, code: affiliateData(req.user).code }));
+
+app.get("/affiliate/stats.php", auth, (req, res) =>
+  res.json({ success: true, ...affiliateData(req.user) }));
+
+app.post("/affiliate/request-payout.php", auth, (req, res) => {
+  const { amount_cents, amount } = req.body || {};
+  const cents = Number(amount_cents || amount || 0);
+  affiliatePayouts.push({ id: uid(), user_id: req.user.id, amount_cents: cents, status: "pending", at: new Date().toISOString() });
+  audit("payout-request", `${req.user.email} — ${cents}¢`);
+  res.json({ success: true, message: "Payout requested" });
+});
+
+app.get("/affiliate/validate-referral.php", (req, res) => {
+  const code = String(req.query.code || "");
+  res.json({ valid: /^AFF-[A-Z0-9]{6}$/i.test(code), code });
+});
+
+app.post("/affiliate/create-referral.php", (req, res) => {
+  const b = req.body || {};
+  res.json({ success: true, code: b.referral_code || b.code || null });
+});
 
 // ---------------------------------------------------------------------------
 // Vidéos
@@ -528,6 +640,94 @@ app.put("/admin/settings", auth, adminOnly, (req, res) => {
 });
 
 app.post("/admin/renewals/remind", auth, adminOnly, (req, res) => res.json({ success: true, message: "Rappels envoyés", count: 3 }));
+
+// ---------------------------------------------------------------------------
+// Endpoints de l'original (api2.ghostpass.org) — compatibilité totale
+// ---------------------------------------------------------------------------
+
+// — Stripe / abonnements —
+app.post("/stripe/create-checkout-session-enhanced.php", auth, (req, res) =>
+  res.json({ url: "/subscription-success", success: true }));
+
+const COUPONS = { NONOPASS: 10, WELCOME10: 10, BIENVENUE: 15 }; // promo codes du front
+app.post("/stripe/validate-coupon.php", (req, res) => {
+  const code = String((req.body || {}).code || req.query.code || "").trim().toUpperCase();
+  const discount = COUPONS[code];
+  if (!discount) return res.json({ valid: false, error: "Code promo invalide" });
+  res.json({ valid: true, code, discount_percent: discount });
+});
+
+app.post("/api/subscriptions/:id/cancel", auth, (req, res) => {
+  const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
+  if (t) t.status = "cancelled";
+  audit("subscription-cancel", `${req.user.email} — ${req.params.id}`);
+  res.json({ success: true, message: "Subscription cancelled" });
+});
+app.post("/api/subscriptions/:id/reactivate", auth, (req, res) => {
+  const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
+  if (t) t.status = "active";
+  audit("subscription-reactivate", `${req.user.email} — ${req.params.id}`);
+  res.json({ success: true, message: "Subscription reactivated" });
+});
+
+// — Interac (virement) : le front original crée un paiement en attente puis
+//   poll /interac/check-status jusqu'à "matched" — simulation en 3 s —
+const interacPending = new Map();
+app.post("/interac/create-pending", (req, res) => {
+  const { productType, userId, userEmail } = req.body || {};
+  const code = "INT-" + crypto.randomBytes(3).toString("hex").toUpperCase();
+  interacPending.set(code, { productType, userId, userEmail, status: "pending", created_at: new Date().toISOString() });
+  res.json({ success: true, code, status: "pending" });
+});
+app.get("/interac/check-status", (req, res) => {
+  const p = interacPending.get(String(req.query.code || ""));
+  if (!p) return res.status(404).json({ error: "Code de paiement introuvable" });
+  // « matched » dès que le client a saisi la référence (comportement simulé)
+  if (p.status === "pending" && Date.now() - new Date(p.created_at).getTime() > 3000) p.status = "matched";
+  res.json({ status: p.status, code: String(req.query.code || "") });
+});
+
+// — Feature flags complémentaires —
+app.get("/features/trial-status.php", (req, res) =>
+  res.json({ success: true, trial_active: features.free_trial, trial_days_left: 0 }));
+
+// — Admin : dev-login (bypass de démo de l'original) + envoi d'invite —
+app.all("/admin/dev-login.php", (req, res) => {
+  const email = req.query.email || (req.body || {}).email || "admin@nonopass.test";
+  const user = findUser(email) || users.find((u) => u.role === "admin");
+  if (!user) return res.status(404).json({ error: "Utilisateur introuvable" });
+  const access_token = makeToken();
+  sessions.set(access_token, user.email);
+  audit("dev-login", user.email);
+  res.json({ access_token, user: safeUser(user) });
+});
+
+app.post("/admin/invites/send-email.php", auth, adminOnly, (req, res) => {
+  const { invite_code, email } = req.body || {};
+  audit("invite-email", `${invite_code || "?"} → ${email || "?"}`);
+  res.json({ success: true, message: "Invite email sent", invite_code });
+});
+
+// — Admin : soldes d'affiliation (admin/affiliates/*.php) —
+app.post("/admin/affiliates/add-balance.php", auth, adminOnly, (req, res) => {
+  const b = req.body || {};
+  const u = findUser(req.query.user_email || b.user_email || b.email);
+  if (!u) return res.status(404).json({ error: "Utilisateur introuvable" });
+  u.credits = (u.credits || 0) + Number(b.amount || 0);
+  audit("add-balance", `${u.email} +${b.amount || 0}`);
+  res.json({ success: true, user: safeUser(u) });
+});
+app.post("/admin/affiliates/clear-balance.php", auth, adminOnly, (req, res) => {
+  const b = req.body || {};
+  const u = findUser(req.query.user_email || b.user_email || b.email);
+  if (u) { u.credits = 0; audit("clear-balance", u.email); }
+  res.json({ success: true });
+});
+app.post("/admin/affiliates/process-payout.php", auth, adminOnly, (req, res) => {
+  let n = 0;
+  for (const p of affiliatePayouts) if (p.status === "pending") { p.status = "paid"; n++; }
+  res.json({ success: true, processed: n });
+});
 
 // ---------------------------------------------------------------------------
 // Divers

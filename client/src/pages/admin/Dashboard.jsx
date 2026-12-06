@@ -44,7 +44,7 @@ export default function Dashboard() {
           </div>
           <div style={{ flex: 1, padding: 12, background: "#f9fafb", borderRadius: 8 }}>
             <div className="hint">Projection fin de mois</div>
-            <div style={{ fontWeight: 800, fontSize: 18, color: "#164194" }}>{money(projection)}</div>
+            <div style={{ fontWeight: 800, fontSize: 18, color: "var(--brand)" }}>{money(projection)}</div>
             <div className="hint">estimation</div>
           </div>
           <div style={{ flex: 1, padding: 12, background: "#f9fafb", borderRadius: 8 }}>
@@ -60,7 +60,7 @@ export default function Dashboard() {
 
       <div className="panel">
         <h3><Icon.users /> Users per pass</h3>
-        <p style={{ fontSize: 24, fontWeight: 800, color: "#164194" }}>{s.users_per_pass}</p>
+        <p style={{ fontSize: 24, fontWeight: 800, color: "var(--brand)" }}>{s.users_per_pass}</p>
         <p className="hint">utilisateurs par billet vendu</p>
       </div>
 
