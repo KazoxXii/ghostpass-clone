@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Aperçu mobile</title>
+<style>
+  html,body{margin:0;padding:0;background:#555;font-family:system-ui,sans-serif}
+  .wrap{display:flex;gap:16px;padding:16px;align-items:flex-start}
+  .phone{width:390px;height:844px;border-radius:32px;overflow:hidden;background:#fff;
+    box-shadow:0 8px 30px rgba(0,0,0,.4);flex-shrink:0;position:relative}
+  .phone iframe{width:390px;height:844px;border:0;display:block}
+  .note{color:#fff;font-size:13px;max-width:260px;line-height:1.5}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="phone"><iframe id="f" src="/"></iframe></div>
+  <div class="note">
+    <strong>Aperçu mobile 390×844</strong><br/>
+    Path : <span id="p">/</span><br/><br/>
+    Ajouter <code>?path=/ticket/sub-mock</code> à l'URL pour changer de page.
+  </div>
+</div>
+<script>
+  const p = new URLSearchParams(location.search).get("path") || "/";
+  document.getElementById("f").src = p;
+  document.getElementById("p").textContent = p;
+</script>
+</body>
+</html>

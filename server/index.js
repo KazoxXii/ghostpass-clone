@@ -302,20 +302,21 @@ app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url
 app.post("/stripe/subscribe", auth, (req, res) => {
   if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+  // IDs fixes identiques à l'original : /ticket/sub-mock et /ticket/levi-mock
+  // restent valables après chaque achat (l'original génère ces IDs côté client)
   const mk = (id, product_id, title) => {
     const t = {
       id, user_id: req.user.id, product_id, title, count: 1, status: "active",
-      purchased_at: new Date().toISOString(), valid_until: in90, validated: false,
+      purchased_at: new Date().toISOString(), valid_until: in90, validated: id === "sub-mock",
     };
-    tickets = tickets.filter((x) => !(x.user_id === req.user.id && x.title === title));
+    tickets = tickets.filter((x) => !(x.user_id === req.user.id && (x.title === title || x.id === id)));
     tickets.unshift(t);
     orders.push({ id: uid(), user_id: req.user.id, product_id, amount_cents: 1500, at: new Date().toISOString() });
     return t;
   };
-  const created = [
-    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "stlevis-monthly", "STLévis - Mensuel - Régulier"),
-    mk("TCK-" + Math.random().toString(16).slice(2, 8).toUpperCase(), "rtc-1", "RTC - 1 passage - Général"),
-  ].reverse(); // RTC en 1er position sur l'accueil, comme l'original
+  const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
+  const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
+  const created = [rtc, levi]; // RTC en 1er position sur l'accueil, comme l'original
   audit("subscribe", `${req.user.email} — abonnement (Stripe simulé)`);
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
@@ -507,7 +508,8 @@ app.get("/admin/logs", auth, adminOnly, (req, res) => res.json({ logs: auditLogs
 app.delete("/admin/logs", auth, adminOnly, (req, res) => { auditLogs.length = 0; res.json({ success: true }); });
 
 // Couleurs des points du billet validé (comme l'original : getTodaysColors)
-let validationColors = { leftDot: "#001F3F", rightDot: "#16A9F3" };
+// Couleurs relevées sur la vidéo de référence (points orange/rouge qui tournent)
+let validationColors = { leftDot: "#EF4F13", rightDot: "#FF3930" };
 app.get("/validation-colors/today", (req, res) => res.json(validationColors));
 app.get("/admin/validation-colors", auth, adminOnly, (req, res) => res.json({ entries: [validationColors] }));
 app.post("/admin/validation-colors", auth, adminOnly, (req, res) => {
