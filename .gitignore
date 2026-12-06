@@ -14,3 +14,6 @@ npm-debug.log*
 # Éditeurs
 .vscode/
 .idea/
+
+# Vercel (lien CLI local)
+.vercel/
