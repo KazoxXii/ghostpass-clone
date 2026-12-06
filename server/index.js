@@ -269,11 +269,12 @@ app.post("/auth/reset-password", (req, res) => {
 // ---------------------------------------------------------------------------
 app.get("/tickets", auth, (req, res) => {
   // Comme l'original : la validité affichée est toujours « maintenant + 90 min »
+  // …sauf pour les passes attribués par l'admin, qui gardent leur durée réelle.
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
   res.json({
     tickets: tickets
       .filter((t) => t.user_id === req.user.id)
-      .map((t) => (t.status === "active" ? { ...t, valid_until: in90 } : t)),
+      .map((t) => (t.status === "active" && t.granted_by !== "admin" ? { ...t, valid_until: in90 } : t)),
   });
 });
 
@@ -281,7 +282,7 @@ app.get("/tickets/:id", auth, (req, res) => {
   const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
   if (!t) return res.status(404).json({ error: "Billet introuvable" });
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
-  res.json({ ticket: t.status === "active" ? { ...t, valid_until: in90 } : t });
+  res.json({ ticket: t.status === "active" && t.granted_by !== "admin" ? { ...t, valid_until: in90 } : t });
 });
 
 app.post("/tickets/:id/validate", auth, (req, res) => {
@@ -552,6 +553,37 @@ app.post("/admin/users/:id/mock-subscription", auth, adminOnly, (req, res) => {
   tickets.unshift({ id: "MOCK-" + uid(), user_id: u.id, product_id: "rtc-monthly", title: "RTC - Mensuel - Régulier", count: 1, status: "active", purchased_at: new Date().toISOString(), valid_until: new Date(Date.now() + 30 * 86400000).toISOString(), validated: false });
   audit("mock-subscription", u.email);
   res.json({ success: true });
+});
+
+// Attribution de pass par email (panel admin)
+// Durées : 1 jour, 1 mois, 3 mois, 6 mois, 1 an, 2 ans (maximum)
+const PASS_DURATIONS = {
+  "1d": { days: 1, label: "1 jour" },
+  "1m": { days: 30, label: "1 mois" },
+  "3m": { days: 90, label: "3 mois" },
+  "6m": { days: 180, label: "6 mois" },
+  "1y": { days: 365, label: "1 an" },
+  "2y": { days: 730, label: "2 ans" },
+};
+app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
+  const { email, duration } = req.body || {};
+  const d = PASS_DURATIONS[duration];
+  if (!d) return res.status(400).json({ error: "Durée invalide (max : 2 ans)" });
+  const u = users.find((x) => x.email.toLowerCase() === String(email || "").trim().toLowerCase());
+  if (!u) return res.status(404).json({ error: "Aucun utilisateur avec cet e-mail" });
+  const t = {
+    id: "PASS-" + uid(), user_id: u.id, product_id: "admin-pass",
+    title: `Pass ${d.label} (offert)`, count: 1, status: "active",
+    purchased_at: new Date().toISOString(),
+    valid_until: new Date(Date.now() + d.days * 86400000).toISOString(),
+    validated: false, granted_by: "admin",
+  };
+  tickets.unshift(t);
+  audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${t.valid_until.slice(0, 10)})`);
+  res.json({ success: true, ticket: t, message: `Pass ${d.label} attribué à ${u.email}` });
+});
+app.get("/admin/users/:id/passes", auth, adminOnly, (req, res) => {
+  res.json({ passes: tickets.filter((t) => t.user_id == req.params.id) });
 });
 
 app.get("/admin/invites", auth, adminOnly, (req, res) => res.json({ invites }));

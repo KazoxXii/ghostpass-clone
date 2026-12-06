@@ -9,14 +9,33 @@ export default function AdminUsers() {
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
 
+  // Attribution de pass par e-mail
+  const [passEmail, setPassEmail] = useState("");
+  const [passDur, setPassDur] = useState("1m");
+  const [assigning, setAssigning] = useState(false);
+
   const load = (query = "") => api.adminUsers(query).then((r) => setUsers(r.users)).catch((e) => setError(e.message));
   useEffect(() => { load(); }, []);
 
-  function flash(m) { setMsg(m); setError(""); setTimeout(() => setMsg(""), 2500); }
+  function flash(m) { setMsg(m); setError(""); setTimeout(() => setMsg(""), 3500); }
 
   async function act(fn, id, message) {
     setError("");
     try { await fn(id); await load(q); flash(message); } catch (e) { setError(e.message); }
+  }
+
+  async function assignPass(e) {
+    e.preventDefault();
+    setError(""); setMsg("");
+    if (!passEmail.trim()) return setError("Entrez l'adresse e-mail de l'utilisateur");
+    setAssigning(true);
+    try {
+      const r = await api.assignPass(passEmail.trim(), passDur);
+      flash(r.message || "Pass attribué !");
+      setPassEmail("");
+      await load(q);
+    } catch (err) { setError(err.message); }
+    finally { setAssigning(false); }
   }
 
   return (
@@ -28,6 +47,34 @@ export default function AdminUsers() {
 
       <Error>{error}</Error>
       <Success>{msg}</Success>
+
+      {/* ---------- Attribution de pass par e-mail ---------- */}
+      <div className="panel" style={{ marginBottom: 20 }}>
+        <h3 style={{ marginTop: 0, marginBottom: 12, color: "var(--brand)" }}>Attribuer un pass</h3>
+        <form onSubmit={assignPass} className="promo-row" style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+          <input
+            type="email"
+            value={passEmail}
+            onChange={(e) => setPassEmail(e.target.value)}
+            placeholder="adresse e-mail de l'utilisateur"
+            style={{ flex: "1 1 220px", minWidth: 0 }}
+          />
+          <select value={passDur} onChange={(e) => setPassDur(e.target.value)} style={{ flex: "0 0 auto" }}>
+            <option value="1d">1 jour</option>
+            <option value="1m">1 mois</option>
+            <option value="3m">3 mois</option>
+            <option value="6m">6 mois</option>
+            <option value="1y">1 an</option>
+            <option value="2y">2 ans (max)</option>
+          </select>
+          <button className="btn" type="submit" disabled={assigning} style={{ flex: "0 0 auto" }}>
+            {assigning ? "Attribution..." : "Attribuer le pass"}
+          </button>
+        </form>
+        <p className="hint" style={{ marginBottom: 0 }}>
+          Le pass devient actif immédiatement et apparaît sur le billet de l'utilisateur.
+        </p>
+      </div>
 
       <div className="search-box">
         <Icon.search />
