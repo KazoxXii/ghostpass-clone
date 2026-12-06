@@ -183,6 +183,28 @@ Préfixe front : **`/api/*`** (proxy Vite → `localhost:4000`, préfixe retiré
 - **Feature flags** : inscriptions fermées, maintenance, code d'invitation requis…
 - **Rôles** : garde `admin` sur tout le back-office (layout dédié + redirection).
 
+### Pages « app » livrées dans le batch client
+- **Store** : sélecteur sticky *RTC - Général / RTC - Abonnements*, forfaits
+  **Monthly $15 / Quarterly $30 « SAVE 8% » / Semi-Annual $60 « RECOMMENDED »**,
+  champ **Promo Code** (`NONOPASS`, `WELCOME10` → -10 %, `BIENVENUE` → -15 %),
+  cartes billets 106 px avec bouton info 38×38 → modale 400×306
+  (titre, prix, durée, description, 3 avantages, *Add to cart*).
+  Boutons sombres → `STRIPE_LINK` si renseigné, sinon checkout simulé
+  (`POST /stripe/subscribe`) qui crédite **2 billets** sur l'accueil
+  (RTC en 1re position, comme l'original).
+- **Profile** : carte *Account* (avatar cliquable, e-mail, Client ID, badge
+  **PREMIUM**), bouton **Se déconnecter** rouge, section *Settings*
+  (**Password / Billing / Contact Support / About**) avec leurs modales.
+- **Change Password** (partagée `ChangePasswordModal`) : *Current / New /
+  Confirm* + boutons **Cancel / Save**, utilisée depuis `/more` et `/profile`.
+- **Affiliation** : page autonome (bandeau RTC + titre propres), lien
+  `https://app.nonopass.com/inscription?ref=AFF-XXXXXX` avec bouton **Copier**,
+  4 statistiques (Parrainages / Achats / Total gagné / **Disponible** en
+  bordure bleue), carte *Demande de paiement* (min **$25.00**, grise tant que
+  le seuil n'est pas atteint), historique, parrainages récents, et
+  *Comment ça marche?* (5 puces, dont *Paiements manuels par Interac e-Transfer*).
+- **Register** : icône circulaire **N** au-dessus de la marque NonoPass.
+
 ---
 
 ## Écarts avec l'original (ce qui n'est PAS copié)
@@ -197,6 +219,10 @@ complète des différences, pour être clair auprès du client :
 | Rendu des pages publiques | — | **Identique au pixel** (mesuré, voir ci-dessous) |
 | Logo RTC | Asset serveur | PNG téléchargé dans `public/assets/` |
 | Police | Inter partout sauf pages publiques | Stack système sauf `/v/` (Inter) |
+| Catalogue Store | $22 / $48 / $97 / $172 (+ day pass $3) | **$15 / $30 / $60** + promo code (spéc client) |
+| Page profil | Aucune (`/more` + modales email-lien) | **`/profile`** carte Account + PREMIUM + Logout rouge (spéc client) |
+| Change Password | Envoi d'un lien par email | **Current / New / Confirm** + Cancel/Save (spéc client) |
+| Lien d'affiliation | `app.ghostpass.org/register?ref=` | `app.nonopass.com/inscription?ref=AFF-…` (spéc client) |
 
 ### API — c'est une démonstration, pas leur backend
 | Sujet | Original | Clone |

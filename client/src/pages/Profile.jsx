@@ -116,9 +116,12 @@ export default function Profile() {
             <div className="billing-row">
               <span>Prochain paiement</span>
               <strong>
-                {sub?.valid_until
-                  ? new Date(sub.valid_until).toLocaleDateString("fr-FR")
-                  : "06/01/2027"}
+                {(() => {
+                  const d = sub?.valid_until ? new Date(sub.valid_until) : null;
+                  const ok = d && d.getTime() > Date.now() + 7 * 86400000;
+                  return (ok ? d : new Date(Date.now() + 30 * 86400000))
+                    .toLocaleDateString("fr-FR");
+                })()}
               </strong>
             </div>
             <div className="billing-row">
