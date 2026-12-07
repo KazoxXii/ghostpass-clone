@@ -7,6 +7,14 @@ import "./styles.css";
 
 initTheme(); // bascule bleu (jour) / orange (nuit) — 7h↔20h
 
+// PWA : enregistre le service worker → le site s'installe en « application »
+// (Ajouter sur l'écran d'accueil / Installer l'application)
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {});
+  });
+}
+
 ReactDOM.createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <BrowserRouter>
