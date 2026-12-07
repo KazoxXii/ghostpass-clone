@@ -177,6 +177,14 @@ function tokenEmail(token) {
 const findUser = (email) => users.find((u) => u.email.toLowerCase() === String(email || "").toLowerCase());
 const audit = (action, detail = "") => auditLogs.unshift({ id: uid(), action, detail, at: new Date().toISOString() });
 
+// « Billet utilisable » — règle unique appliquée à TOUS les endpoints :
+//  - doit être actif ;
+//  - un pass attribué par l'admin expire à sa durée réelle (1 jour → 2 ans) ;
+//  - tous les autres billets suivent le comportement original : la validité
+//    affichée est recalculée « maintenant + 90 min » à chaque lecture.
+const isUsable = (t) =>
+  t.status === "active" && (t.granted_by !== "admin" || new Date(t.valid_until) > new Date());
+
 function auth(req, res, next) {
   const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
   const email = tokenEmail(token);
@@ -308,14 +316,14 @@ app.get("/tickets", auth, (req, res) => {
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
   res.json({
     tickets: tickets
-      .filter((t) => t.user_id === req.user.id)
+      .filter((t) => t.user_id === req.user.id && isUsable(t))
       .map((t) => (t.status === "active" && t.granted_by !== "admin" ? { ...t, valid_until: in90 } : t)),
   });
 });
 
 app.get("/tickets/:id", auth, (req, res) => {
   const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
-  if (!t) return res.status(404).json({ error: "Billet introuvable" });
+  if (!t || !isUsable(t)) return res.status(404).json({ error: "Billet introuvable" });
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
   res.json({ ticket: t.status === "active" && t.granted_by !== "admin" ? { ...t, valid_until: in90 } : t });
 });
@@ -323,9 +331,11 @@ app.get("/tickets/:id", auth, (req, res) => {
 app.post("/tickets/:id/validate", auth, (req, res) => {
   const t = tickets.find((x) => x.id === req.params.id && x.user_id === req.user.id);
   if (!t) return res.status(404).json({ error: "Billet introuvable" });
-  if (t.status !== "active") return res.status(400).json({ error: "Billet inactif" });
+  if (!isUsable(t)) return res.status(400).json({ error: "Billet expiré" });
   t.validated = true;
-  t.valid_until = new Date(Date.now() + 90 * 60 * 1000).toISOString();
+  // Un pass admin garde sa durée réelle (1 jour → 2 ans) : on ne le
+  // rebascule pas en 90 minutes comme les billets d'achat.
+  if (t.granted_by !== "admin") t.valid_until = new Date(Date.now() + 90 * 60 * 1000).toISOString();
   audit("validate-ticket", t.id);
   res.json({ ticket: t });
 });
@@ -334,7 +344,7 @@ app.post("/tickets/:id/validate", auth, (req, res) => {
 app.get("/v/:data", (req, res) => {
   const t = tickets.find((x) => x.id === req.params.data);
   if (!t) return res.json({ valid: false, error: "Lien invalide" });
-  const active = t.status === "active" && new Date(t.valid_until) > new Date();
+  const active = isUsable(t);
   res.json({ valid: active, ticket: { id: t.id, title: t.title, count: t.count, valid_until: t.valid_until, validated: t.validated } });
 });
 
@@ -399,7 +409,7 @@ app.post("/checkout", auth, (req, res) => {
 // et GET avec token depuis l'app. Le pass inclut product_type / expires_at
 // comme sur l'original (utilisés par la page /dev).
 app.get("/users/day-pass-status.php", authOptional, (req, res) => {
-  const active = tickets.filter((t) => t.user_id === req.user.id && t.status === "active" && new Date(t.valid_until) > new Date());
+  const active = tickets.filter((t) => t.user_id === req.user.id && isUsable(t));
   const p = active[0] || null;
   const product_type = p
     ? (/monthly|mensuel/i.test(p.product_id + p.title) ? "monthly" : "day_pass")
@@ -411,13 +421,10 @@ app.get("/users/day-pass-status.php", authOptional, (req, res) => {
 });
 
 app.get("/users/subscription-stripe.php", authOptional, (req, res) => {
-  // « premium » : abonnement Mensuel… ou pass attribué par l'admin (doit s'afficher sur l'accueil)
-  const sub = tickets.find(
-    (t) =>
-      t.user_id === req.user.id &&
-      new Date(t.valid_until) > new Date() &&
-      (t.title.includes("Mensuel") || t.granted_by === "admin")
-  );
+  // « premium » = l'utilisateur a AU MOINS UN billet utilisable
+  // (abonnement Mensuel, pass acheté, pass admin…) : l'accueil affiche alors
+  // TOUS ses billets. Fonctionne donc pour tous les utilisateurs.
+  const sub = tickets.find((t) => t.user_id === req.user.id && isUsable(t));
   res.json({ subscription: sub ? { status: "active", product: sub.title, valid_until: sub.valid_until } : null, tier: sub ? "premium" : "free", success: true });
 });
 
@@ -610,8 +617,24 @@ app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
   const { email, duration } = req.body || {};
   const d = PASS_DURATIONS[duration];
   if (!d) return res.status(400).json({ error: "Durée invalide (max : 2 ans)" });
-  const u = users.find((x) => x.email.toLowerCase() === String(email || "").trim().toLowerCase());
-  if (!u) return res.status(404).json({ error: "Aucun utilisateur avec cet e-mail" });
+  const cleanEmail = String(email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return res.status(400).json({ error: "Adresse e-mail invalide" });
+  let u = users.find((x) => x.email.toLowerCase() === cleanEmail);
+  let created = false;
+  if (!u) {
+    // Fonctionne pour TOUS les e-mails : si la personne n'a pas encore de
+    // compte, on le crée automatiquement (elle pourra prendre la main avec
+    // « Mot de passe oublié »).
+    u = {
+      id: uid(), name: cleanEmail.split("@")[0], email: cleanEmail,
+      password: crypto.randomBytes(16).toString("hex"), role: "user",
+      credits: 0, snapchat: "", photo: null, createdAt: new Date().toISOString().slice(0, 10),
+    };
+    users.push(u);
+    carts[u.id] = [];
+    created = true;
+    audit("auto-user", cleanEmail);
+  }
   const t = {
     id: "PASS-" + uid(), user_id: u.id, product_id: "admin-pass",
     title: `Pass ${d.label} (offert)`, count: 1, status: "active",
@@ -621,7 +644,12 @@ app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
   };
   tickets.unshift(t);
   audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${t.valid_until.slice(0, 10)})`);
-  res.json({ success: true, ticket: t, message: `Pass ${d.label} attribué à ${u.email}` });
+  res.json({
+    success: true, ticket: t, account_created: created,
+    message: created
+      ? `Pass ${d.label} attribué à ${u.email} (compte créé automatiquement)`
+      : `Pass ${d.label} attribué à ${u.email}`,
+  });
 });
 app.get("/admin/users/:id/passes", auth, adminOnly, (req, res) => {
   res.json({ passes: tickets.filter((t) => t.user_id == req.params.id) });
