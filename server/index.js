@@ -411,7 +411,13 @@ app.get("/users/day-pass-status.php", authOptional, (req, res) => {
 });
 
 app.get("/users/subscription-stripe.php", authOptional, (req, res) => {
-  const sub = tickets.find((t) => t.user_id === req.user.id && t.title.includes("Mensuel") && new Date(t.valid_until) > new Date());
+  // « premium » : abonnement Mensuel… ou pass attribué par l'admin (doit s'afficher sur l'accueil)
+  const sub = tickets.find(
+    (t) =>
+      t.user_id === req.user.id &&
+      new Date(t.valid_until) > new Date() &&
+      (t.title.includes("Mensuel") || t.granted_by === "admin")
+  );
   res.json({ subscription: sub ? { status: "active", product: sub.title, valid_until: sub.valid_until } : null, tier: sub ? "premium" : "free", success: true });
 });
 
@@ -856,9 +862,95 @@ app.get("/endpoints", (req, res) => {
   });
 });
 
-app.listen(PORT, () => {
-  console.log(`\n  NonoPass Clone API → http://localhost:${PORT}\n`);
-  console.log("  Comptes démo :");
-  console.log("    User : demo@nonopass.test / demo1234");
-  console.log("    Admin: admin@nonopass.test / admin1234\n");
-});
+// ---------------------------------------------------------------------------
+// Persistance de l'état (dépôt GitHub privé)
+// Le disque de Render est éphémère : sans ça, un redéploiement ou un réveil
+// après veille efface users / tickets / passes attribués. On snapshotte
+// l'état dans state.json du dépôt STATE_GH_REPO (env vars Render).
+// ---------------------------------------------------------------------------
+const STATE_REPO = process.env.STATE_GH_REPO || "";
+const STATE_TOKEN = process.env.STATE_GH_TOKEN || "";
+let stateOk = false; // vrai seulement si le chargement initial a réussi
+let lastSaved = null;
+let saving = false;
+
+function snapshot() {
+  return JSON.stringify({
+    nextId, users, features, tickets, carts, orders, invites, announcements,
+    disconnectLogs, auditLogs, affiliatePayouts, videos, dotOverride,
+    interacPending: [...interacPending.entries()],
+  });
+}
+function restore(raw) {
+  const s = JSON.parse(raw);
+  if (typeof s.nextId === "number") nextId = s.nextId;
+  const arr = (cur, v) => { if (Array.isArray(v)) { cur.length = 0; cur.push(...v); } };
+  arr(users, s.users); arr(tickets, s.tickets); arr(orders, s.orders);
+  arr(invites, s.invites); arr(announcements, s.announcements);
+  arr(disconnectLogs, s.disconnectLogs); arr(auditLogs, s.auditLogs);
+  arr(affiliatePayouts, s.affiliatePayouts); arr(videos, s.videos);
+  if (s.features && typeof s.features === "object") Object.assign(features, s.features);
+  if (s.carts && typeof s.carts === "object") { Object.keys(carts).forEach((k) => delete carts[k]); Object.assign(carts, s.carts); }
+  if ("dotOverride" in s) dotOverride = s.dotOverride;
+  if (Array.isArray(s.interacPending)) { interacPending.clear(); for (const [k, v] of s.interacPending) interacPending.set(k, v); }
+}
+function ghHeaders(raw) {
+  return { Authorization: `Bearer ${STATE_TOKEN}`, Accept: raw ? "application/vnd.github.raw" : "application/vnd.github+json", "User-Agent": "nonopass-api" };
+}
+
+async function loadState() {
+  if (!STATE_TOKEN || !STATE_REPO) { console.log("[state] pas de token → état en mémoire seul"); return; }
+  try {
+    const r = await fetch(`https://api.github.com/repos/${STATE_REPO}/contents/state.json`, { headers: ghHeaders(true) });
+    if (r.status === 404) { stateOk = true; console.log("[state] state.json absent → démarrage sur les données seed"); return; }
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    restore(await r.text());
+    lastSaved = snapshot();
+    stateOk = true;
+    console.log("[state] état restauré depuis GitHub (users=" + users.length + ", tickets=" + tickets.length + ")");
+  } catch (e) {
+    // Ne JAMAIS sauvegarder si le chargement a échoué : on éviterait
+    // d'écraser le bon état avec les données seed.
+    console.error("[state] chargement impossible → sauvegardes désactivées :", e.message);
+  }
+}
+
+async function saveState(force) {
+  if (!stateOk || saving) return;
+  const snap = snapshot();
+  if (!force && snap === lastSaved) return;
+  saving = true;
+  try {
+    const url = `https://api.github.com/repos/${STATE_REPO}/contents/state.json`;
+    let sha;
+    const cur = await fetch(url, { headers: ghHeaders(false) });
+    if (cur.ok) sha = (await cur.json()).sha;
+    else if (cur.status !== 404) throw new Error("GET " + cur.status);
+    const r = await fetch(url, {
+      method: "PUT",
+      headers: { ...ghHeaders(false), "Content-Type": "application/json" },
+      body: JSON.stringify({ message: `state ${new Date().toISOString()}`, content: Buffer.from(snap).toString("base64"), ...(sha ? { sha } : {}) }),
+    });
+    if (!r.ok) throw new Error("PUT " + r.status + " " + (await r.text()).slice(0, 160));
+    lastSaved = snap;
+    console.log("[state] sauvegardé sur GitHub");
+  } catch (e) {
+    console.error("[state] sauvegarde échouée :", e.message);
+  } finally { saving = false; }
+}
+
+if (STATE_TOKEN && STATE_REPO) {
+  setInterval(() => saveState(false), 10 * 1000);
+  process.on("SIGTERM", () => saveState(true).finally(() => process.exit(0)));
+  process.on("SIGINT", () => saveState(true).finally(() => process.exit(0)));
+}
+
+(async () => {
+  await loadState();
+  app.listen(PORT, () => {
+    console.log(`\n  NonoPass Clone API → http://localhost:${PORT}\n`);
+    console.log("  Comptes démo :");
+    console.log("    User : demo@nonopass.test / demo1234");
+    console.log("    Admin: admin@nonopass.test / admin1234\n");
+  });
+})();
