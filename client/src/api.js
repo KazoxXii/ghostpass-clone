@@ -50,7 +50,7 @@ export const api = {
   dayPassStatusEmail: (email) => request(`/users/day-pass-status.php?userEmail=${encodeURIComponent(email)}`),
   subscription: () => request("/users/subscription-stripe.php", { headers: auth() }),
   createCheckout: () => request("/stripe/create-checkout-session.php", { method: "POST", headers: auth() }),
-  subscribe: (plan) => request("/stripe/subscribe", { method: "POST", body: JSON.stringify({ plan }) }),
+  subscribe: (plan) => request("/stripe/subscribe", { method: "POST", headers: auth(), body: JSON.stringify({ plan }) }),
 
   // --- Profil ---
   updateProfile: (d) => request("/profile", { method: "PUT", headers: auth(), body: JSON.stringify(d) }),

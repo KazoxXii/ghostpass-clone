@@ -121,11 +121,15 @@ async function handleMessage(msg) {
   const owner = ctx.getChatId();
 
   if (!owner) {
-    // 1er /start : on lie le bot à ce chat (persisté dans state.json)
-    if (text.startsWith("/start")) {
-      ctx.setChatId(chatId);
-      await send(`✅ Bot lié à ce chat.\n\n${HELP}`);
-    }
+    // 1er message quel qu'il soit (Start, "salut"…) : on lie le bot à ce
+    // chat — après ça, plus rien à taper, les alertes partent toutes seules
+    ctx.setChatId(chatId);
+    await send(
+      "✅ Bot lié à ce chat.\n\n" +
+      "🔔 Les notifications sont AUTOMATIQUES :\n" +
+      "• 🛒 chaque vente\n• 💳 chaque abonnement\n• 🎁 chaque pass offert\n• 🕘 un bilan quotidien\n\n" +
+      "Tu n'as plus rien à taper. (Commandes facultatives : /stats, /ventes, /aide)",
+    );
     return;
   }
   if (chatId !== String(owner)) return; // autre personne : on ignore

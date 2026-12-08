@@ -4,11 +4,16 @@ import { api } from "../api.js";
 import { Icon, Error } from "../components.jsx";
 
 /**
- * Lien Stripe réel du compte client.
- * Vide = checkout simulé (le paiement seed les 2 billets sur l'accueil).
- * Ex : "https://buy.stripe.com/xxxxx"
+ * Liens Stripe réel (Payment Links) du compte client, par forfait.
+ * Le clic ouvre le paiement réel dans un nouvel onglet ; en parallèle,
+ * le checkout simulé crée les 2 billets et mémorise le forfait
+ * (Monthly / Quarterly / Semi-Annual) pour la démo.
  */
-const STRIPE_LINK = "";
+const STRIPE_LINKS = {
+  monthly: "https://buy.stripe.com/7sY7sL3q17Rz0ip2kE7Zu00",
+  quarterly: "https://buy.stripe.com/7sYfZh6Cd3Bje9f2kE7Zu01",
+  semiannual: "https://buy.stripe.com/aFabJ16Cd3Bj1mt3oI7Zu02",
+};
 
 // Codes promo acceptés côté front
 const PROMO_CODES = { NONOPASS: 10, WELCOME10: 10, BIENVENUE: 15 };
@@ -58,18 +63,15 @@ export default function Store() {
 
   async function buy(plan) {
     setError(""); setMsg("");
-    if (STRIPE_LINK) {
-      // Paiement réel : redirection vers Stripe
-      window.location.href =
-        `${STRIPE_LINK}?client_reference_id=${plan.id}&prefilled_email=${encodeURIComponent("")}`;
-      return;
-    }
     setPaying(plan.id);
     try {
-      // Checkout simulé : 2 billets ajoutés sur l'accueil + forfait mémorisé
+      // 1) Paiement RÉEL : on ouvre le lien Stripe du forfait (nouvel onglet)
+      const link = STRIPE_LINKS[plan.id];
+      if (link) window.open(`${link}?client_reference_id=${plan.id}`, "_blank", "noopener");
+      // 2) Démo : 2 billets ajoutés sur l'accueil + forfait mémorisé
       // (Monthly / Quarterly / Semi-Annual affiché sur la page Plan)
       await api.subscribe(plan.id);
-      setMsg("Paiement confirmé — vos 2 billets sont prêts !");
+      setMsg("Paiement Stripe ouvert — vos 2 billets sont prêts !");
       setTimeout(() => navigate("/subscription-success"), 900);
     } catch (e) {
       setError(e.message);
