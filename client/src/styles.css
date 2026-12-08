@@ -8,10 +8,9 @@
    Police      : ui-sans-serif, system-ui (Inter pour la page /v/)
    ============================================================ */
 
-/* ---------- Thème jour / nuit ----------
-   Jour  (7h → 20h) : bleu — couleurs d'origine
-   Nuit  (20h → 7h) : orange — palette relevée sur la vidéo (#EF4F13 / #FF3930)
-   Bascule gérée par theme.js (classe .theme-night sur <html>)            */
+/* ---------- Thème ----------
+   Toujours bleu (palette d'origine GhostPass).
+   La bascule orange de nuit (20h → 7h) a été retirée sur demande. */
 :root {
   --brand: #164194;
   --brand-dark: #183977;
@@ -24,19 +23,6 @@
   --brand-head: #C4CFE4;
   --brand-rgb: 22, 65, 148;
   --qr-top: #22479B;
-}
-html.theme-night {
-  --brand: #EF4F13;
-  --brand-dark: #C9400E;
-  --brand-border: #C44010;
-  --brand-deep: #C44010;
-  --brand-soft: #FFE2D2;
-  --brand-softbg: #FFF3EC;
-  --brand-accent: #F2620F;
-  --brand-accent-dark: #D6520C;
-  --brand-head: #F7D2BC;
-  --brand-rgb: 239, 79, 19;
-  --qr-top: #EF4F13;
 }
 
 * { box-sizing: border-box; }
