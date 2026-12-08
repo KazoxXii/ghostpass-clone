@@ -4,6 +4,7 @@
  */
 const express = require("express");
 const crypto = require("crypto");
+const telegram = require("./telegram.js"); // bot Telegram (ventes en direct)
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -386,6 +387,7 @@ app.post("/checkout", auth, (req, res) => {
   if (!items.length) return res.status(400).json({ error: "Votre panier est vide" });
 
   const created = [];
+  let saleCents = 0;
   for (const it of items) {
     const p = products.find((x) => x.id === it.product_id);
     const days = p.type === "subscription" ? 30 : 1;
@@ -397,10 +399,18 @@ app.post("/checkout", auth, (req, res) => {
     };
     tickets.unshift(t);
     created.push(t);
+    saleCents += p.price_cents * it.qty;
     orders.push({ id: uid(), user_id: req.user.id, product_id: p.id, amount_cents: p.price_cents * it.qty, at: new Date().toISOString() });
   }
   carts[req.user.id] = [];
   audit("checkout", `${req.user.email} — ${created.length} billet(s)`);
+  // Alerte Telegram : vente boutique en direct
+  telegram.notifySale({
+    email: req.user.email,
+    label: created.map((t) => t.title).join(", "),
+    cents: saleCents,
+    count: created.reduce((s, t) => s + t.count, 0),
+  });
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
@@ -514,6 +524,8 @@ app.post("/stripe/subscribe", auth, (req, res) => {
   const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
   const created = [rtc, levi]; // RTC en 1er position sur l'accueil, comme l'original
   audit("subscribe", `${req.user.email} — abonnement ${planName} (Stripe simulé)`);
+  // Alerte Telegram : abonnement en direct
+  telegram.notifySubscription({ email: req.user.email, plan: planName, cents: planCents });
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
@@ -707,6 +719,8 @@ app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
   };
   tickets.unshift(t);
   audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${t.valid_until.slice(0, 10)})`);
+  // Alerte Telegram : pass attribué depuis le panel admin
+  telegram.notifyPass({ email: u.email, label: `Pass ${d.label}` });
   res.json({
     success: true, ticket: t, account_created: created,
     message: created
@@ -833,6 +847,10 @@ async function fetchTodaysDotColors() {
 }
 
 app.get("/validation-colors/today", async (req, res) => res.json(await fetchTodaysDotColors()));
+
+// Statut du bot Telegram (config vérifiable sans exposer de secret)
+app.get("/telegram/status", (req, res) =>
+  res.json({ bot: !!process.env.TELEGRAM_BOT_TOKEN, linked: !!telegramChatId }));
 app.get("/admin/validation-colors", auth, adminOnly, async (req, res) =>
   res.json({ entries: [await fetchTodaysDotColors()] }));
 app.post("/admin/validation-colors", auth, adminOnly, (req, res) => {
@@ -961,6 +979,8 @@ app.get("/endpoints", (req, res) => {
 // ---------------------------------------------------------------------------
 const STATE_REPO = process.env.STATE_GH_REPO || "";
 const STATE_TOKEN = process.env.STATE_GH_TOKEN || "";
+// Chat Telegram du propriétaire (env Render, ou réclamé par le 1er /start)
+let telegramChatId = process.env.TELEGRAM_CHAT_ID || "";
 let stateOk = false; // vrai seulement si le chargement initial a réussi
 let lastSaved = null;
 let saving = false;
@@ -968,7 +988,7 @@ let saving = false;
 function snapshot() {
   return JSON.stringify({
     nextId, users, features, tickets, carts, orders, invites, announcements,
-    disconnectLogs, auditLogs, affiliatePayouts, videos, dotOverride,
+    disconnectLogs, auditLogs, affiliatePayouts, videos, dotOverride, telegramChatId,
     interacPending: [...interacPending.entries()],
   });
 }
@@ -983,6 +1003,7 @@ function restore(raw) {
   if (s.features && typeof s.features === "object") Object.assign(features, s.features);
   if (s.carts && typeof s.carts === "object") { Object.keys(carts).forEach((k) => delete carts[k]); Object.assign(carts, s.carts); }
   if ("dotOverride" in s) dotOverride = s.dotOverride;
+  if (typeof s.telegramChatId === "string") telegramChatId = s.telegramChatId;
   if (Array.isArray(s.interacPending)) { interacPending.clear(); for (const [k, v] of s.interacPending) interacPending.set(k, v); }
 }
 function ghHeaders(raw) {
@@ -1038,6 +1059,12 @@ if (STATE_TOKEN && STATE_REPO) {
 
 (async () => {
   await loadState();
+  // Bot Telegram : polling des commandes + alertes de vente
+  telegram.init({
+    users, orders, tickets,
+    getChatId: () => telegramChatId,
+    setChatId: (id) => { telegramChatId = String(id); }, // persisté via saveState (10 s)
+  });
   app.listen(PORT, () => {
     console.log(`\n  NonoPass Clone API → http://localhost:${PORT}\n`);
     console.log("  Comptes démo :");

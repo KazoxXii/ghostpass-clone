@@ -297,3 +297,36 @@ Messages d'erreur repris tels quels : « Email ou mot de passe invalide »,
 - Paiement Stripe réel (le flux mock suit déjà sa forme).
 - QR code réel du billet (librairie `qrcode`).
 - WebSockets pour les annonces en temps réel.
+
+---
+
+## 🤖 Bot Telegram — ventes en direct
+
+Le bot pousse **chaque vente** en temps réel et répond aux commandes.
+
+### Installation (une fois)
+1. Sur Telegram, parle à **@BotFather** → `/newbot` → choisis un nom
+   (ex. `NonoPass Stats`) → copie le **token**.
+2. Envoie `/start` à ton nouveau bot.
+3. Renseigne le token sur Render : env var `TELEGRAM_BOT_TOKEN`
+   (le chat id est réclamé automatiquement au premier `/start` et
+   persisté dans `state.json`).
+
+### Commandes
+| Commande | Description |
+|---|---|
+| `/stats` | Ventes du jour / du mois / total + users + pass actifs |
+| `/ventes` | Les 10 dernières ventes (date, client, produit, montant) |
+| `/aide` | Liste des commandes |
+
+### Alertes automatiques
+- 🛒 Vente boutique (`/checkout`)
+- 💳 Abonnement (`/stripe/subscribe`) avec le plan (Monthly/Quarterly/…)
+- 🎁 Pass offert attribué depuis le panel admin
+- 🕘 Bilan quotidien à 20:00 UTC (`TELEGRAM_DIGEST_HOUR` pour changer)
+
+### Endpoints
+- `GET /telegram/status` → `{ bot, linked }` — vérifie la config.
+
+Env vars Render : `TELEGRAM_BOT_TOKEN` (obligatoire), `TELEGRAM_CHAT_ID`
+(optionnel), `TELEGRAM_DIGEST_HOUR` (optionnel, défaut 20).
