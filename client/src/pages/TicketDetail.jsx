@@ -1,7 +1,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import QRCode from "qrcode";
-import { api } from "../api.js";
+import { api, readDotColors } from "../api.js";
 
 /** Format date de l'original : 05/12/2026 at 23:08 */
 const fmt = (d) => {
@@ -112,9 +112,10 @@ export default function TicketDetail() {
   const [qrOpen, setQrOpen] = useState(false); // v
   const [pressed, setPressed] = useState(false); // w
 
-  const [dotLeft, setDotLeft] = useState("#ef4444");
-  const [dotRight, setDotRight] = useState("#ef4444");
-  const [colorsReady, setColorsReady] = useState(false); // R
+  // Points de validation : couleurs du jour affichées tout de suite
+  // (cache local), rafraîchies en arrière-plan — aucune attente
+  const [dotLeft, setDotLeft] = useState(() => readDotColors()?.leftDot || "#ef4444");
+  const [dotRight, setDotRight] = useState(() => readDotColors()?.rightDot || "#ef4444");
 
   const [touch, setTouch] = useState(null);    // N : position du doigt
   const bgRef = useRef(null);                  // S
@@ -152,17 +153,15 @@ export default function TicketDetail() {
     setCode(genCode());
   }, [id]);
 
-  // Couleurs du jour (getTodaysColors de l'original)
+  // Couleurs du jour (getTodaysColors de l'original) : cache d'abord,
+  // puis mise à jour silencieuse dès que l'API répond
   useEffect(() => {
     let alive = true;
-    api.todaysColors()
-      .then((c) => {
-        if (!alive) return;
-        setDotLeft(c.leftDot || "#ef4444");
-        setDotRight(c.rightDot || "#ef4444");
-        setColorsReady(true);
-      })
-      .catch(() => { if (alive) setColorsReady(true); });
+    api.todaysColorsCached().fresh.then((c) => {
+      if (!alive) return;
+      setDotLeft(c.leftDot || "#ef4444");
+      setDotRight(c.rightDot || "#ef4444");
+    });
     return () => { alive = false; };
   }, []);
 
@@ -265,17 +264,15 @@ export default function TicketDetail() {
             <div className="tv-logo-image">
               <img src="/assets/camel.jpg" alt="" />
             </div>
-            {colorsReady && (
-              <div className={`rotate-container ${touch ? "opacity-0" : "opacity-100"}`} style={{ transition: touch ? "none" : "opacity .3s" }}>
-                <div className="dot dot-left" style={{ backgroundColor: dotLeft }} />
-                <div className="dot dot-right" style={{ backgroundColor: dotRight }} />
-              </div>
-            )}
+            <div className={`rotate-container ${touch ? "opacity-0" : "opacity-100"}`} style={{ transition: touch ? "none" : "opacity .3s" }}>
+              <div className="dot dot-left" style={{ backgroundColor: dotLeft }} />
+              <div className="dot dot-right" style={{ backgroundColor: dotRight }} />
+            </div>
           </div>
         </div>
 
         {/* Points suivant le doigt */}
-        {touch && colorsReady && (
+        {touch && (
           <div className="tv-touch" style={{ left: `${touch.x}px`, top: `${touch.y}px`, transform: "translate(-50%, -50%)" }}>
             {/* Cercle transparent (l'original : logo-circle sans bg-white) */}
             <div className="tv-logo-circle" style={{ boxShadow: "none", background: "transparent" }}>

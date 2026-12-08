@@ -92,7 +92,11 @@ const TITLES = {
 export default function App() {
   const loc = useLocation();
   const [user, setUser] = useState(session.get());
-  const [checking, setChecking] = useState(true);
+  // Pas d'écran de chargement si la session est déjà en mémoire :
+  // l'app s'affiche tout de suite, /auth/me valide en arrière-plan.
+  const [checking, setChecking] = useState(
+    () => !!localStorage.getItem("np_token") && !session.get(),
+  );
 
   // Restaure la session au chargement
   useEffect(() => {

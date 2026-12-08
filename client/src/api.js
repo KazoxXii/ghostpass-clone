@@ -68,6 +68,25 @@ export const api = {
   createVideo: (title, duration) => request("/videos", { method: "POST", headers: auth(), body: JSON.stringify({ title, duration }) }),
   colors: () => request("/colors"),
   todaysColors: () => request("/validation-colors/today"),
+  // Points de validation : cache local → les deux ronds s'affichent
+  // immédiatement avec les couleurs du jour, puis se rafraîchissent
+  // en arrière-plan (plus d'attente à l'ouverture du billet)
+  todaysColorsCached() {
+    const cached = readDotColors();
+    const fallback = cached || { leftDot: "#ef4444", rightDot: "#ef4444" };
+    const fresh = request("/validation-colors/today")
+      .then((c) => {
+        if (c && c.leftDot) {
+          try {
+            localStorage.setItem("np_dot_colors", JSON.stringify({ ...c, at: Date.now() }));
+          } catch {}
+          return c;
+        }
+        return fallback;
+      })
+      .catch(() => fallback);
+    return { cached, fresh };
+  },
   usersList: () => request("/users/list", { headers: auth() }),
 
   // --- Admin ---
@@ -116,3 +135,21 @@ export const session = {
 };
 export const getDeviceTrustToken = () => localStorage.getItem("np_device_token");
 export const setDeviceTrustToken = (t) => { if (t) localStorage.setItem("np_device_token", t); };
+
+// --- Cache local : affichage instantané + rafraîchissement en arrière-plan ---
+/** Couleurs des deux ronds du jour (valables 12 h, changent 1×/jour) */
+export function readDotColors() {
+  try {
+    const raw = localStorage.getItem("np_dot_colors");
+    if (!raw) return null;
+    const c = JSON.parse(raw);
+    if (c && c.leftDot && Date.now() - (c.at || 0) < 12 * 3600 * 1000) return c;
+  } catch {}
+  return null;
+}
+
+/** Petit key/value JSON en localStorage (billets, abonnement…) */
+export const store = {
+  read(key) { try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; } },
+  write(key, value) { try { localStorage.setItem(key, JSON.stringify(value)); } catch {} },
+};

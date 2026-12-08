@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api } from "../api.js";
+import { api, store } from "../api.js";
 import { Icon, BottomNav } from "../components.jsx";
 
 /** Format date de l'original : 06/12/2026 at 00:21 */
@@ -32,20 +32,30 @@ function CalIcon({ kind, size = 22, className = "" }) {
 
 /** Accueil : My tickets (reproduction exacte de l'original) */
 export default function Tickets() {
-  const [tickets, setTickets] = useState(null);
-  const [hasSub, setHasSub] = useState(false);
-  const [loading, setLoading] = useState(true);
+  // Affichage instantané depuis le cache local, puis refresh en arrière-plan
+  const [tickets, setTickets] = useState(() => store.read("np_tickets"));
+  const [hasSub, setHasSub] = useState(() => !!store.read("np_sub")?.premium);
+  const [loading, setLoading] = useState(() => store.read("np_tickets") === null);
   const [tab, setTab] = useState("current");
   const [selected, setSelected] = useState(null);
   const navigate = useNavigate();
 
   useEffect(() => {
-    Promise.all([
-      api.tickets().then((r) => setTickets(r.tickets || [])),
-      api.subscription().then((r) => setHasSub(r.tier === "premium")).catch(() => {}),
-    ])
-      .catch((e) => setTickets([]))
+    api.tickets()
+      .then((r) => {
+        const t = r.tickets || [];
+        setTickets(t);
+        store.write("np_tickets", t);
+      })
+      .catch(() => setTickets((v) => v || []))
       .finally(() => setLoading(false));
+    api.subscription()
+      .then((r) => {
+        const premium = r.tier === "premium";
+        setHasSub(premium);
+        store.write("np_sub", { premium });
+      })
+      .catch(() => {});
   }, []);
 
   const skeleton = !hasSub && loading;
