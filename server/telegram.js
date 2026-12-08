@@ -26,6 +26,12 @@ let digestDay = "";
 // --- Utilitaires ----------------------------------------------------------
 const money = (cents) => `${(cents / 100).toFixed(2).replace(".", ",")} $`;
 
+const MONTHS = [
+  "Janvier", "Février", "Mars", "Avril", "Mai", "Juin",
+  "Juillet", "Août", "Septembre", "Octobre", "Novembre", "Décembre",
+];
+const ym = (d) => `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+
 function shortDate(iso) {
   const d = new Date(iso);
   const p = (n) => String(n).padStart(2, "0");
@@ -110,6 +116,7 @@ const HELP = [
   "",
   "/stats — stats de vente (jour / mois / total)",
   "/ventes — les 10 dernières ventes",
+  "/bilan — bilan mensuel du mois écoulé",
   "/aide — cette aide",
 ].join("\n");
 
@@ -127,8 +134,9 @@ async function handleMessage(msg) {
     await send(
       "✅ Bot lié à ce chat.\n\n" +
       "🔔 Les notifications sont AUTOMATIQUES :\n" +
-      "• 🛒 chaque vente\n• 💳 chaque abonnement\n• 🎁 chaque pass offert\n• 🕘 un bilan quotidien\n\n" +
-      "Tu n'as plus rien à taper. (Commandes facultatives : /stats, /ventes, /aide)",
+      "• 🛒 chaque vente\n• 💳 chaque abonnement\n• 🎁 chaque pass offert\n" +
+      "• 🕘 un bilan quotidien\n• 📅 un bilan mensuel le 1er du mois\n\n" +
+      "Tu n'as plus rien à taper. (Commandes facultatives : /stats, /ventes, /bilan, /aide)",
     );
     return;
   }
@@ -138,6 +146,7 @@ async function handleMessage(msg) {
   if (cmd === "/start" || cmd === "/aide") return send(HELP);
   if (cmd === "/stats") return send(statsText());
   if (cmd === "/ventes") return send(salesText());
+  if (cmd === "/bilan") return send(monthlyText());
   return send("Commande inconnue — tape /aide");
 }
 
@@ -156,6 +165,56 @@ async function poll() {
   }
 }
 
+// --- Bilan mensuel (le 1er du mois, couvre le mois écoulé) ---------------
+function monthlyText(refDate) {
+  const now = refDate || new Date();
+  // Mois écoulé = mois précédent par rapport à now
+  const m = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
+  const pm = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() - 1, 1));
+  const key = ym(m), pkey = ym(pm);
+  const label = `${MONTHS[m.getUTCMonth()]} ${m.getUTCFullYear()}`;
+  const prevLabel = MONTHS[pm.getUTCMonth()];
+
+  const sum = (arr) => arr.reduce((s, o) => s + o.amount_cents, 0);
+  const monthOrders = ctx.orders.filter((o) => o.at.slice(0, 7) === key);
+  const prevOrders = ctx.orders.filter((o) => o.at.slice(0, 7) === pkey);
+  const cents = sum(monthOrders);
+  const prevCents = sum(prevOrders);
+  const variation = prevCents
+    ? `${cents >= prevCents ? "+" : ""}${Math.round(((cents - prevCents) / prevCents) * 100)} % vs ${prevLabel}`
+    : "premier mois de ventes";
+
+  // Nouveaux inscrits du mois
+  const newUsers = ctx.users.filter((u) => String(u.createdAt || "").slice(0, 7) === key).length;
+
+  // Top 3 produits du mois
+  const byProduct = {};
+  for (const o of monthOrders) {
+    const k = o.product_id;
+    if (!byProduct[k]) byProduct[k] = { n: 0, cents: 0 };
+    byProduct[k].n += 1;
+    byProduct[k].cents += o.amount_cents;
+  }
+  const top = Object.entries(byProduct)
+    .sort((a, b) => b[1].cents - a[1].cents)
+    .slice(0, 3)
+    .map(([id, v], i) => `${i + 1}. ${productLabel(id)} · ${v.n} vente(s) · ${money(v.cents)}`);
+
+  const avg = monthOrders.length ? money(Math.round(cents / monthOrders.length)) : "—";
+
+  return [
+    `📅 Bilan mensuel — ${label}`,
+    "",
+    `💰 Chiffre d'affaires : ${money(cents)}`,
+    `🛒 Ventes : ${monthOrders.length} (panier moyen ${avg})`,
+    `📈 ${variation}`,
+    "",
+    `👥 Nouveaux inscrits : ${newUsers} (total ${ctx.users.length})`,
+    `🎫 Pass actifs : ${ctx.tickets.filter((t) => t.status === "active").length}`,
+    ...(top.length ? ["", "🏆 Top produits :", ...top] : []),
+  ].join("\n");
+}
+
 // --- Bilan quotidien ------------------------------------------------------
 function maybeDigest() {
   if (!token || !ctx.getChatId()) return;
@@ -165,6 +224,19 @@ function maybeDigest() {
   if (now.getUTCHours() === hour && digestDay !== day) {
     digestDay = day;
     send(`🕘 Bilan quotidien — ${day}\n\n${statsText()}`);
+  }
+}
+
+// --- Bilan mensuel automatique (le 1er du mois, à l'heure du digest) ------
+let monthlySentFor = "";
+function maybeMonthlyDigest() {
+  if (!token || !ctx.getChatId()) return;
+  const now = new Date();
+  const hour = Number(process.env.TELEGRAM_DIGEST_HOUR ?? 20);
+  const month = now.toISOString().slice(0, 7);
+  if (now.getUTCDate() === 1 && now.getUTCHours() === hour && monthlySentFor !== month) {
+    monthlySentFor = month;
+    send(monthlyText()); // couvre le mois écoulé (précédent)
   }
 }
 
@@ -191,7 +263,8 @@ function init(context) {
   poll();
   setInterval(poll, 3000);
   setInterval(maybeDigest, 60_000);
+  setInterval(maybeMonthlyDigest, 60_000);
   console.log("[telegram] bot Telegram actif (polling toutes les 3 s)");
 }
 
-module.exports = { init, send, notifySale, notifySubscription, notifyPass };
+module.exports = { init, send, notifySale, notifySubscription, notifyPass, monthlyText };

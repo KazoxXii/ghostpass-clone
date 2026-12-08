@@ -498,6 +498,155 @@ app.get("/users/subscription-stripe.php", authOptional, (req, res) => {
 app.post("/stripe/create-checkout-session.php", auth, (req, res) => res.json({ url: "/subscription-success", success: true }));
 app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url: "/subscription-cancelled", success: true }));
 
+// ---------------------------------------------------------------------------
+// PAIEMENT STRIPE RÉEL (Checkout Session)
+//   Env Render : STRIPE_SECRET_KEY (+ APP_URL, STRIPE_CURRENCY, défaut cad)
+//   1) /stripe/create-checkout-session → redirige vers la page Stripe
+//   2) Stripe renvoie sur /subscription-success?session_id=…
+//   3) /stripe/confirm vérifie le paiement et ACTIVE le forfait choisi
+//   Sans clé :503 → le front utilise les liens Stripe / le checkout démo.
+// ---------------------------------------------------------------------------
+const STRIPE_KEY = process.env.STRIPE_SECRET_KEY || "";
+const APP_URL = process.env.APP_URL || "https://ghostpass-clone.vercel.app";
+const STRIPE_CURRENCY = (process.env.STRIPE_CURRENCY || "cad").toLowerCase();
+const PLAN_STRIPE = {
+  monthly: { label: "NonoPass Monthly", cents: 1500 },
+  quarterly: { label: "NonoPass Quarterly", cents: 3000 },
+  semiannual: { label: "NonoPass Semi-Annual", cents: 6000 },
+};
+
+async function stripeCall(method, path, params) {
+  const opts = { method, headers: { Authorization: `Bearer ${STRIPE_KEY}` } };
+  if (method === "POST") {
+    const body = new URLSearchParams();
+    for (const [k, v] of Object.entries(params || {})) body.append(k, String(v));
+    opts.headers["Content-Type"] = "application/x-www-form-urlencoded";
+    opts.body = body.toString();
+  }
+  const r = await fetch(`https://api.stripe.com/v1/${path}`, opts);
+  return r.json();
+}
+
+app.post("/stripe/create-checkout-session", auth, async (req, res) => {
+  if (!STRIPE_KEY) return res.status(503).json({ error: "Stripe non configuré" });
+  if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
+  try {
+    const kind = req.body?.kind === "cart" ? "cart" : "plan";
+    const params = {
+      mode: "payment",
+      success_url: `${APP_URL}/subscription-success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${APP_URL}/store`,
+      customer_email: req.user.email,
+      "metadata[kind]": kind,
+      "metadata[user_id]": String(req.user.id),
+    };
+    if (kind === "plan") {
+      const p = PLAN_STRIPE[req.body?.plan];
+      if (!p) return res.status(400).json({ error: "Forfait invalide" });
+      params["metadata[plan]"] = req.body.plan;
+      params["line_items[0][quantity]"] = "1";
+      params["line_items[0][price_data][currency]"] = STRIPE_CURRENCY;
+      params["line_items[0][price_data][unit_amount]"] = String(p.cents);
+      params["line_items[0][price_data][product_data][name]"] = p.label;
+    } else {
+      const items = carts[req.user.id] || [];
+      if (!items.length) return res.status(400).json({ error: "Votre panier est vide" });
+      const lines = items.map((it) => {
+        const p = products.find((x) => x.id === it.product_id);
+        return { product_id: p.id, title: p.title, qty: it.qty, price_cents: p.price_cents };
+      });
+      params["metadata[items]"] = JSON.stringify(lines);
+      lines.forEach((l, i) => {
+        params[`line_items[${i}][quantity]`] = String(l.qty);
+        params[`line_items[${i}][price_data][currency]`] = STRIPE_CURRENCY;
+        params[`line_items[${i}][price_data][unit_amount]`] = String(l.price_cents);
+        params[`line_items[${i}][price_data][product_data][name]`] = l.title;
+      });
+    }
+    const s = await stripeCall("POST", "checkout/sessions", params);
+    if (s.error) return res.status(502).json({ error: s.error.message });
+    res.json({ url: s.url, session_id: s.id });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
+// Confirmation après retour de Stripe : vérifie le paiement puis active
+app.post("/stripe/confirm", auth, async (req, res) => {
+  if (!STRIPE_KEY) return res.status(503).json({ error: "Stripe non configuré" });
+  const { session_id } = req.body || {};
+  if (!session_id) return res.status(400).json({ error: "session_id manquant" });
+  try {
+    const s = await stripeCall("GET", `checkout/sessions/${encodeURIComponent(session_id)}`, null);
+    if (s.error) return res.status(400).json({ error: "Session introuvable" });
+    if (String(s.metadata?.user_id || "") !== String(req.user.id))
+      return res.status(403).json({ error: "Session non autorisée" });
+    if (s.payment_status !== "paid") return res.status(402).json({ error: "Paiement non confirmé" });
+
+    // Idempotence : le forfait a déjà été activé pour cette session
+    const already = tickets.filter((t) => t.stripe_session === session_id);
+    if (already.length) return res.json({ success: true, tickets: already, already: true });
+
+    const kind = s.metadata?.kind || "plan";
+    const created = [];
+
+    if (kind === "plan") {
+      const planName = SUB_PLAN_IDS[s.metadata.plan] || "Monthly";
+      const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000 }[planName] || 1500;
+      const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+      const mk = (id, product_id, title) => {
+        const t = {
+          id, user_id: req.user.id, product_id, title, count: 1, status: "active",
+          purchased_at: new Date().toISOString(), valid_until: in90, validated: id === "sub-mock",
+          stripe_session: session_id,
+        };
+        tickets = tickets.filter((x) => !(x.user_id === req.user.id && (x.title === title || x.id === id)));
+        tickets.unshift(t);
+        created.push(t);
+        return t;
+      };
+      const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
+      levi.plan = planName;
+      const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
+      orders.push({ id: uid(), user_id: req.user.id, product_id: "stlevis-monthly", amount_cents: planCents, at: new Date().toISOString() });
+      audit("stripe-subscribe", `${req.user.email} — abonnement ${planName} (Stripe réel)`);
+      telegram.notifySubscription({ email: req.user.email, plan: planName, cents: planCents });
+      return res.json({ success: true, plan: planName, tickets: [rtc, levi] });
+    }
+
+    // Panier : activation des articles commandés
+    const lines = JSON.parse(s.metadata?.items || "[]");
+    let saleCents = 0;
+    for (const l of lines) {
+      const p = products.find((x) => x.id === l.product_id);
+      if (!p) continue;
+      const days = p.type === "subscription" ? 30 : 1;
+      const t = {
+        id: "TCK-" + Math.floor(1000 + Math.random() * 9000),
+        user_id: req.user.id, product_id: p.id, title: p.title, count: l.qty,
+        status: "active", purchased_at: new Date().toISOString(),
+        valid_until: new Date(Date.now() + days * 86400000).toISOString(),
+        validated: false, stripe_session: session_id,
+      };
+      tickets.unshift(t);
+      created.push(t);
+      saleCents += p.price_cents * l.qty;
+      orders.push({ id: uid(), user_id: req.user.id, product_id: p.id, amount_cents: p.price_cents * l.qty, at: new Date().toISOString() });
+    }
+    carts[req.user.id] = [];
+    audit("stripe-checkout", `${req.user.email} — ${created.length} billet(s)`);
+    telegram.notifySale({
+      email: req.user.email,
+      label: created.map((t) => t.title).join(", "),
+      cents: saleCents,
+      count: created.reduce((a, t) => a + t.count, 0),
+    });
+    res.json({ success: true, tickets: created });
+  } catch (e) {
+    res.status(500).json({ error: e.message });
+  }
+});
+
 // Abonnement (Stripe simulé) : après paiement, 2 billets sur l'accueil
 // Le forfait choisi (monthly/quarterly/semiannual) est mémorisé sur le billet
 // d'abonnement → la page Plan affiche le vrai nom (Monthly/Quarterly/Semi-Annual).

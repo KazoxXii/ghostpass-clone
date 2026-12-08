@@ -64,12 +64,18 @@ export default function Store() {
   async function buy(plan) {
     setError(""); setMsg("");
     setPaying(plan.id);
+    // 1) Vrai paiement Stripe : redirection vers la page Stripe, puis retour
+    //    sur /subscription-success qui ACTIVE le forfait choisi
     try {
-      // 1) Paiement RÉEL : on ouvre le lien Stripe du forfait (nouvel onglet)
+      const r = await api.createPlanCheckout(plan.id);
+      if (r && r.url) { window.location.href = r.url; return; }
+    } catch {
+      // Stripe non configuré côté serveur → parcours de repli ci-dessous
+    }
+    try {
+      // 2) Repli : lien Stripe direct (nouvel onglet) + activation démo
       const link = STRIPE_LINKS[plan.id];
       if (link) window.open(`${link}?client_reference_id=${plan.id}`, "_blank", "noopener");
-      // 2) Démo : 2 billets ajoutés sur l'accueil + forfait mémorisé
-      // (Monthly / Quarterly / Semi-Annual affiché sur la page Plan)
       await api.subscribe(plan.id);
       setMsg("Paiement Stripe ouvert — vos 2 billets sont prêts !");
       setTimeout(() => navigate("/subscription-success"), 900);

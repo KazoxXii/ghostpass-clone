@@ -22,6 +22,14 @@ export default function Cart() {
 
   async function checkout() {
     setError(""); setLoading(true);
+    // Vrai paiement Stripe : Stripe facture, puis le retour sur
+    // /subscription-success confirme et active les billets commandés
+    try {
+      const r = await api.createCartCheckout();
+      if (r && r.url) { window.location.href = r.url; return; }
+    } catch {
+      // Stripe non configuré côté serveur → checkout simulé ci-dessous
+    }
     try {
       await api.checkout();
       await refresh();

@@ -51,6 +51,11 @@ export const api = {
   subscription: () => request("/users/subscription-stripe.php", { headers: auth() }),
   createCheckout: () => request("/stripe/create-checkout-session.php", { method: "POST", headers: auth() }),
   subscribe: (plan) => request("/stripe/subscribe", { method: "POST", headers: auth(), body: JSON.stringify({ plan }) }),
+  // Paiement Stripe réel : session Checkout → retour /subscription-success
+  // qui confirme et ACTIVE le forfait choisi
+  createPlanCheckout: (plan) => request("/stripe/create-checkout-session", { method: "POST", headers: auth(), body: JSON.stringify({ plan }) }),
+  createCartCheckout: () => request("/stripe/create-checkout-session", { method: "POST", headers: auth(), body: JSON.stringify({ kind: "cart" }) }),
+  confirmCheckout: (session_id) => request("/stripe/confirm", { method: "POST", headers: auth(), body: JSON.stringify({ session_id }) }),
 
   // --- Profil ---
   updateProfile: (d) => request("/profile", { method: "PUT", headers: auth(), body: JSON.stringify(d) }),
