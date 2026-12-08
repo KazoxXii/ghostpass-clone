@@ -345,7 +345,7 @@ app.get("/v/:data", (req, res) => {
   const t = tickets.find((x) => x.id === req.params.data);
   if (!t) return res.json({ valid: false, error: "Lien invalide" });
   const active = isUsable(t);
-  res.json({ valid: active, ticket: { id: t.id, title: t.title, count: t.count, valid_until: t.valid_until, validated: t.validated } });
+  res.json({ valid: active, ticket: { id: t.id, title: t.title, count: t.count, valid_until: t.valid_until, validated: t.validated, product_id: t.product_id, granted_by: t.granted_by } });
 });
 
 // ---------------------------------------------------------------------------
@@ -404,6 +404,47 @@ app.post("/checkout", auth, (req, res) => {
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
+// ---------------------------------------------------------------------------
+// Nom de plan réel : Monthly / Quarterly / Semi-Annual / Daily / Yearly / Standard
+// (au lieu du badge « PREMIUM » affiché partout avant)
+// ---------------------------------------------------------------------------
+const PLAN_DAYS = { Daily: 1, Monthly: 30, Quarterly: 90, "Semi-Annual": 180, Yearly: 365 };
+const planFromDays = (days) =>
+  days <= 1 ? "Daily" : days <= 31 ? "Monthly" : days <= 95 ? "Quarterly" : days <= 200 ? "Semi-Annual" : "Yearly";
+// Durée réelle d'un pass (admin ou abonnement) en jours
+const passDays = (t) =>
+  Math.max(1, Math.round((new Date(t.valid_until) - new Date(t.purchased_at)) / 86400000));
+// Date de renouvellement mensuel : purchased_at + 30j, repoussée jusqu'à être future
+function rollForward(fromIso, days) {
+  let t = new Date(fromIso || Date.now()).getTime() + days * 86400000;
+  const now = Date.now();
+  while (t <= now) t += days * 86400000;
+  return new Date(t).toISOString();
+}
+// Abonnement de l'utilisateur : on retient l'échéance la plus lointaine parmi
+// ses abonnements utilisables (pass admin, produit type subscription, achat boutique).
+function planInfo(userId) {
+  const usable = tickets.filter((t) => t.user_id === userId && isUsable(t));
+  let best = null;
+  for (const t of usable) {
+    let plan = null, expiry = null;
+    if (t.granted_by === "admin") {
+      plan = planFromDays(passDays(t));
+      expiry = new Date(t.valid_until).getTime();
+    } else {
+      const p = products.find((x) => x.id === t.product_id);
+      if (p && p.type === "subscription") {
+        plan = t.plan || "Monthly"; // t.plan = forfait choisi en boutique (Quarterly…)
+        expiry = new Date(rollForward(t.purchased_at, PLAN_DAYS[plan] || 30)).getTime();
+      }
+    }
+    if (plan && (!best || expiry > best.expiry)) best = { plan, expiry };
+  }
+  if (!best) return { plan: "Standard", status: "inactive", valid_until: null, next_payment: null };
+  const iso = new Date(best.expiry).toISOString();
+  return { plan: best.plan, status: "active", valid_until: iso, next_payment: iso };
+}
+
 // Abonnement (Stripe mock)
 // Original : GET /users/day-pass-status.php?userEmail=… (appel public depuis /dev)
 // et GET avec token depuis l'app. Le pass inclut product_type / expires_at
@@ -411,9 +452,14 @@ app.post("/checkout", auth, (req, res) => {
 app.get("/users/day-pass-status.php", authOptional, (req, res) => {
   const active = tickets.filter((t) => t.user_id === req.user.id && isUsable(t));
   const p = active[0] || null;
-  const product_type = p
-    ? (/monthly|mensuel/i.test(p.product_id + p.title) ? "monthly" : "day_pass")
-    : null;
+  const product_type = !p
+    ? null
+    : p.granted_by === "admin"
+      // pass admin : product_type = vrai plan (monthly/quarterly/…) pour /dev
+      ? planFromDays(passDays(p)).toLowerCase().replace("-", "")
+      : /monthly|mensuel/i.test(p.product_id + p.title)
+        ? "monthly"
+        : "day_pass";
   res.json({
     has_active_pass: active.length > 0,
     pass: p ? { ...p, product_type, expires_at: p.valid_until } : null,
@@ -424,16 +470,32 @@ app.get("/users/subscription-stripe.php", authOptional, (req, res) => {
   // « premium » = l'utilisateur a AU MOINS UN billet utilisable
   // (abonnement Mensuel, pass acheté, pass admin…) : l'accueil affiche alors
   // TOUS ses billets. Fonctionne donc pour tous les utilisateurs.
-  const sub = tickets.find((t) => t.user_id === req.user.id && isUsable(t));
-  res.json({ subscription: sub ? { status: "active", product: sub.title, valid_until: sub.valid_until } : null, tier: sub ? "premium" : "free", success: true });
+  const usable = tickets.filter((t) => t.user_id === req.user.id && isUsable(t));
+  const info = planInfo(req.user.id);
+  res.json({
+    subscription: info.status === "active"
+      ? { status: "active", product: info.plan, plan: info.plan, valid_until: info.valid_until, next_payment: info.next_payment }
+      : null,
+    plan: info.plan, // Monthly / Quarterly / Semi-Annual / Daily / Yearly / Standard
+    status: info.status, // active / inactive
+    next_payment: info.next_payment, // ISO ou null (aucun abonnement)
+    payment_method: "Stripe",
+    tier: usable.length ? "premium" : "free",
+    success: true,
+  });
 });
 
 app.post("/stripe/create-checkout-session.php", auth, (req, res) => res.json({ url: "/subscription-success", success: true }));
 app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url: "/subscription-cancelled", success: true }));
 
 // Abonnement (Stripe simulé) : après paiement, 2 billets sur l'accueil
+// Le forfait choisi (monthly/quarterly/semiannual) est mémorisé sur le billet
+// d'abonnement → la page Plan affiche le vrai nom (Monthly/Quarterly/Semi-Annual).
+const SUB_PLAN_IDS = { monthly: "Monthly", quarterly: "Quarterly", semiannual: "Semi-Annual" };
 app.post("/stripe/subscribe", auth, (req, res) => {
   if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
+  const planName = SUB_PLAN_IDS[req.body?.plan] || "Monthly";
+  const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000 }[planName] || 1500;
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
   // IDs fixes identiques à l'original : /ticket/sub-mock et /ticket/levi-mock
   // restent valables après chaque achat (l'original génère ces IDs côté client)
@@ -444,13 +506,14 @@ app.post("/stripe/subscribe", auth, (req, res) => {
     };
     tickets = tickets.filter((x) => !(x.user_id === req.user.id && (x.title === title || x.id === id)));
     tickets.unshift(t);
-    orders.push({ id: uid(), user_id: req.user.id, product_id, amount_cents: 1500, at: new Date().toISOString() });
+    orders.push({ id: uid(), user_id: req.user.id, product_id, amount_cents: planCents, at: new Date().toISOString() });
     return t;
   };
   const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
+  levi.plan = planName; // forfait choisi (Monthly / Quarterly / Semi-Annual)
   const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
   const created = [rtc, levi]; // RTC en 1er position sur l'accueil, comme l'original
-  audit("subscribe", `${req.user.email} — abonnement (Stripe simulé)`);
+  audit("subscribe", `${req.user.email} — abonnement ${planName} (Stripe simulé)`);
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 

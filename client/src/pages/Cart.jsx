@@ -84,7 +84,7 @@ export default function Cart() {
           </div>
 
           <p className="hint" style={{ textAlign: "center", marginTop: 16 }}>
-            ✓ Paiement vérifié par virement Interac
+            ✓ Paiement vérifié par Stripe
           </p>
         </>
       )}

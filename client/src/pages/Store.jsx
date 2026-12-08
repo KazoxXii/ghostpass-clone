@@ -66,8 +66,9 @@ export default function Store() {
     }
     setPaying(plan.id);
     try {
-      // Checkout simulé : 2 billets ajoutés sur l'accueil
-      await api.subscribe();
+      // Checkout simulé : 2 billets ajoutés sur l'accueil + forfait mémorisé
+      // (Monthly / Quarterly / Semi-Annual affiché sur la page Plan)
+      await api.subscribe(plan.id);
       setMsg("Paiement confirmé — vos 2 billets sont prêts !");
       setTimeout(() => navigate("/subscription-success"), 900);
     } catch (e) {

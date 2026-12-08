@@ -49,7 +49,9 @@ export default function Validate() {
               </div>
               <h1>Billet valide</h1>
               <p>
-                {ticket?.title} — {ticket?.count} passage{ticket?.count > 1 ? "s" : ""}
+                {ticket?.granted_by === "admin" || ticket?.product_id === "admin-pass"
+                  ? "STLévis - Mensuel - Régulier"
+                  : ticket?.title} — {ticket?.count} passage{ticket?.count > 1 ? "s" : ""}
               </p>
             </>
           )}

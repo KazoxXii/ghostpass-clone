@@ -139,7 +139,9 @@ export default function Tickets() {
               </div>
             ) : (
               tickets.map((t, i) => {
-                const isLevi = t.title.includes("STLévis") || t.title.includes("Levi");
+                // Pass admin (product_id admin-pass) → carte STLévis, comme demandé
+                const isLevi = t.title.includes("STLévis") || t.title.includes("Levi") ||
+                  t.granted_by === "admin" || t.product_id === "admin-pass";
                 return (
                   <div key={t.id} className="tk-item" style={{ animationDelay: `${i * 100}ms` }}>
                     <div className="tk-card">

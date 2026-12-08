@@ -126,7 +126,15 @@ export default function TicketDetail() {
       .then((r) => {
         if (!alive) return;
         const t = (r.tickets || []).find((x) => x.id === id);
-        if (t) setTicket(t);
+        if (t) {
+          setTicket(t);
+          // Pass admin (durée réelle : 1 jour → 2 ans) : la période affichée
+          // est celle du pass, pas la fenêtre de 90 min des abonnements
+          if (t.granted_by === "admin" || t.product_id === "admin-pass") {
+            if (t.purchased_at) setStart(new Date(t.purchased_at));
+            if (t.valid_until) setEnd(new Date(t.valid_until));
+          }
+        }
         else setError("Billet introuvable");
       })
       .catch((e) => alive && setError(e.message || "Billet introuvable"));
@@ -213,7 +221,8 @@ export default function TicketDetail() {
     );
   }
 
-  const title = ticket?.title?.includes("STLévis") || ticket?.title?.includes("Levi")
+  const title = ticket?.title?.includes("STLévis") || ticket?.title?.includes("Levi") ||
+    ticket?.granted_by === "admin" || ticket?.product_id === "admin-pass"
     ? "STLévis - Mensuel - Régulier"
     : "RTC - 1 passage - Général";
   const isLevi = title.startsWith("STLévis");

@@ -1,9 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api, session } from "../api.js";
 import { Icon, Error, Success, ChangePasswordModal } from "../components.jsx";
 
-/** Mon compte : carte Account (PREMIUM), déconnexion, réglages */
+/** Mon compte : carte Account (badge = vrai nom du plan), déconnexion, réglages */
 export default function Profile() {
   const { user } = session.get() || {};
   const navigate = useNavigate();
@@ -15,7 +15,13 @@ export default function Profile() {
   const [showAbout, setShowAbout] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
-  const [sub, setSub] = useState(null);
+  const [sub, setSub] = useState(null); // réponse complète subscription-stripe
+
+  // Vrai nom du plan (Monthly / Quarterly / Semi-Annual / Standard) sur la carte
+  useEffect(() => {
+    api.subscription().then(setSub)
+      .catch(() => setSub({ plan: "Standard", status: "inactive", next_payment: null }));
+  }, []);
 
   function flash(m) { setMsg(m); setError(""); setTimeout(() => setMsg(""), 3000); }
 
@@ -30,7 +36,7 @@ export default function Profile() {
   async function openBilling() {
     setShowBilling(true);
     if (!sub) {
-      try { const r = await api.subscription(); setSub(r.subscription); } catch {}
+      try { setSub(await api.subscription()); } catch {}
     }
   }
 
@@ -40,6 +46,10 @@ export default function Profile() {
   }
 
   const initials = (user?.name || "?").split(" ").map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+
+  // Plan réel : Monthly / Quarterly / Semi-Annual / Daily / Yearly / Standard
+  const plan = sub?.plan || "Standard";
+  const active = sub?.status === "active";
 
   return (
     <div className="home">
@@ -55,7 +65,9 @@ export default function Profile() {
           <div className="account-id">
             <div className="account-name">
               {user?.name}
-              <span className="pill premium">PREMIUM</span>
+              <span className={`pill ${!sub || sub.plan === "Standard" ? "gray" : "premium"}`}>
+                {sub ? sub.plan : "…"}
+              </span>
             </div>
             <div className="account-email">{user?.email}</div>
             <div className="account-client">Client ID : {String(user?.id || 1).padStart(6, "0")}</div>
@@ -107,26 +119,25 @@ export default function Profile() {
             <h3 style={{ color: "var(--brand)", marginTop: 0 }}>Billing</h3>
             <div className="billing-row">
               <span>Plan</span>
-              <strong className="premium-text">PREMIUM</strong>
+              <strong className={plan === "Standard" ? "" : "premium-text"}>{plan}</strong>
             </div>
             <div className="billing-row">
               <span>Statut</span>
-              <span className="pill green">{sub ? "Actif" : "Actif"}</span>
+              {active
+                ? <span className="pill green">Actif</span>
+                : <span className="pill gray">Inactif</span>}
             </div>
             <div className="billing-row">
               <span>Prochain paiement</span>
               <strong>
-                {(() => {
-                  const d = sub?.valid_until ? new Date(sub.valid_until) : null;
-                  const ok = d && d.getTime() > Date.now() + 7 * 86400000;
-                  return (ok ? d : new Date(Date.now() + 30 * 86400000))
-                    .toLocaleDateString("fr-FR");
-                })()}
+                {active && sub?.next_payment
+                  ? new Date(sub.next_payment).toLocaleDateString("fr-FR")
+                  : "—"}
               </strong>
             </div>
             <div className="billing-row">
               <span>Moyen de paiement</span>
-              <strong>Interac e-Transfer</strong>
+              <strong>Paiement Stripe</strong>
             </div>
             <button className="btn" style={{ marginTop: 16 }}
               onClick={() => { setShowBilling(false); navigate("/store"); }}>
