@@ -509,10 +509,13 @@ app.post("/stripe/create-portal-session.php", auth, (req, res) => res.json({ url
 const STRIPE_KEY = process.env.STRIPE_SECRET_KEY || "";
 const APP_URL = process.env.APP_URL || "https://ghostpass-clone.vercel.app";
 const STRIPE_CURRENCY = (process.env.STRIPE_CURRENCY || "cad").toLowerCase();
+// Prix RÉCURRENTS du compte Stripe (Payment Links / produits « Pass 1 Mois »…) :
+// le checkout crée un VRAI abonnement Stripe identique aux liens de la boutique.
 const PLAN_STRIPE = {
-  monthly: { label: "NonoPass Monthly", cents: 1500 },
-  quarterly: { label: "NonoPass Quarterly", cents: 3000 },
-  semiannual: { label: "NonoPass Semi-Annual", cents: 6000 },
+  monthly: { label: "NonoPass Monthly", cents: 1500, price: "price_1TuZqnEfxWJqSb8cENwYLlq9" },
+  quarterly: { label: "NonoPass Quarterly", cents: 3000, price: "price_1Tua1yEfxWJqSb8cYPIxGJuZ" },
+  semiannual: { label: "NonoPass Semi-Annual", cents: 6000, price: "price_1TuajBEfxWJqSb8cQvO1aA2g" },
+  yearly: { label: "NonoPass Yearly", cents: 10000, price: "price_1Tual9EfxWJqSb8cpAfN6CTu" },
 };
 
 async function stripeCall(method, path, params) {
@@ -533,7 +536,9 @@ app.post("/stripe/create-checkout-session", auth, async (req, res) => {
   try {
     const kind = req.body?.kind === "cart" ? "cart" : "plan";
     const params = {
-      mode: "payment",
+      // Forfait → VRAI abonnement Stripe (renouvellement automatique, prix du
+      // compte) ; panier → paiement unique.
+      mode: kind === "plan" ? "subscription" : "payment",
       success_url: `${APP_URL}/subscription-success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${APP_URL}/store`,
       customer_email: req.user.email,
@@ -545,9 +550,7 @@ app.post("/stripe/create-checkout-session", auth, async (req, res) => {
       if (!p) return res.status(400).json({ error: "Forfait invalide" });
       params["metadata[plan]"] = req.body.plan;
       params["line_items[0][quantity]"] = "1";
-      params["line_items[0][price_data][currency]"] = STRIPE_CURRENCY;
-      params["line_items[0][price_data][unit_amount]"] = String(p.cents);
-      params["line_items[0][price_data][product_data][name]"] = p.label;
+      params["line_items[0][price]"] = p.price; // prix récurrent réel du compte
     } else {
       const items = carts[req.user.id] || [];
       if (!items.length) return res.status(400).json({ error: "Votre panier est vide" });
@@ -592,7 +595,7 @@ app.post("/stripe/confirm", auth, async (req, res) => {
 
     if (kind === "plan") {
       const planName = SUB_PLAN_IDS[s.metadata.plan] || "Monthly";
-      const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000 }[planName] || 1500;
+      const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000, Yearly: 10000 }[planName] || 1500;
       const in90 = new Date(Date.now() + 90 * 60000).toISOString();
       const mk = (id, product_id, title) => {
         const t = {
@@ -650,11 +653,11 @@ app.post("/stripe/confirm", auth, async (req, res) => {
 // Abonnement (Stripe simulé) : après paiement, 2 billets sur l'accueil
 // Le forfait choisi (monthly/quarterly/semiannual) est mémorisé sur le billet
 // d'abonnement → la page Plan affiche le vrai nom (Monthly/Quarterly/Semi-Annual).
-const SUB_PLAN_IDS = { monthly: "Monthly", quarterly: "Quarterly", semiannual: "Semi-Annual" };
+const SUB_PLAN_IDS = { monthly: "Monthly", quarterly: "Quarterly", semiannual: "Semi-Annual", yearly: "Yearly" };
 app.post("/stripe/subscribe", auth, (req, res) => {
   if (!features.payments_enabled) return res.status(403).json({ error: "Paiements désactivés" });
   const planName = SUB_PLAN_IDS[req.body?.plan] || "Monthly";
-  const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000 }[planName] || 1500;
+  const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000, Yearly: 10000 }[planName] || 1500;
   const in90 = new Date(Date.now() + 90 * 60000).toISOString();
   // IDs fixes identiques à l'original : /ticket/sub-mock et /ticket/levi-mock
   // restent valables après chaque achat (l'original génère ces IDs côté client)

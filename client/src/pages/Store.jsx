@@ -13,12 +13,13 @@ const STRIPE_LINKS = {
   monthly: "https://buy.stripe.com/7sY7sL3q17Rz0ip2kE7Zu00",
   quarterly: "https://buy.stripe.com/7sYfZh6Cd3Bje9f2kE7Zu01",
   semiannual: "https://buy.stripe.com/aFabJ16Cd3Bj1mt3oI7Zu02",
+  yearly: "https://buy.stripe.com/4gM7sLaSt5Jr5CJ2kE7Zu03",
 };
 
 // Codes promo acceptés côté front
 const PROMO_CODES = { NONOPASS: 10, WELCOME10: 10, BIENVENUE: 15 };
 
-// Les 3 forfaits d'abonnement (spécification client)
+// Les forfaits d'abonnement (prix réels du compte Stripe, en CAD)
 const PLANS = [
   {
     id: "monthly", name: "Monthly", price: 15, cycle: "/ mois",
@@ -34,6 +35,11 @@ const PLANS = [
     id: "semiannual", name: "Semi-Annual", price: 60, cycle: "/ 6 mois", badge: "RECOMMENDED", popular: true,
     desc: "Accès illimité pendant 6 mois — le meilleur rapport qualité/prix.",
     features: ["Validité 180 jours", "Tous les bus RTC", "Le meilleur choix"],
+  },
+  {
+    id: "yearly", name: "Yearly", price: 100, cycle: "/ an", badge: "SAVE 44%",
+    desc: "Accès illimité pendant 1 an — le prix le plus bas par mois.",
+    features: ["Validité 365 jours", "Tous les bus RTC", "Économisez 44% vs Monthly"],
   },
 ];
 
