@@ -149,9 +149,11 @@ export default function Tickets() {
               </div>
             ) : (
               tickets.map((t, i) => {
-                // Pass admin (product_id admin-pass) → carte STLévis, comme demandé
-                const isLevi = t.title.includes("STLévis") || t.title.includes("Levi") ||
-                  t.granted_by === "admin" || t.product_id === "admin-pass";
+                // Pass admin → les deux cartes : RTC si le billet est RTC,
+                // STLévis sinon (attribution admin = paquet RTC + STLévis)
+                const isRtc = t.title.includes("RTC") || t.product_id === "rtc-1";
+                const isLevi = !isRtc && (t.title.includes("STLévis") || t.title.includes("Levi") ||
+                  t.product_id === "stlevis-monthly" || t.granted_by === "admin" || t.product_id === "admin-pass");
                 return (
                   <div key={t.id} className="tk-item" style={{ animationDelay: `${i * 100}ms` }}>
                     <div className="tk-card">

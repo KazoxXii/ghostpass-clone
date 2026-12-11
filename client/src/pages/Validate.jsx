@@ -50,7 +50,7 @@ export default function Validate() {
               <h1>Billet valide</h1>
               <p>
                 {ticket?.granted_by === "admin" || ticket?.product_id === "admin-pass"
-                  ? "STLévis - Mensuel - Régulier"
+                  ? (/RTC/i.test(ticket?.title || "") ? "RTC - 1 passage - Général" : "STLévis - Mensuel - Régulier")
                   : ticket?.title} — {ticket?.count} passage{ticket?.count > 1 ? "s" : ""}
               </p>
             </>

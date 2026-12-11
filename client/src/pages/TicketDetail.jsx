@@ -220,8 +220,10 @@ export default function TicketDetail() {
     );
   }
 
-  const title = ticket?.title?.includes("STLévis") || ticket?.title?.includes("Levi") ||
-    ticket?.granted_by === "admin" || ticket?.product_id === "admin-pass"
+  const isRtcT = ticket?.title?.includes("RTC") || ticket?.product_id === "rtc-1";
+  const title = !isRtcT && (ticket?.title?.includes("STLévis") || ticket?.title?.includes("Levi") ||
+    ticket?.product_id === "stlevis-monthly" ||
+    ticket?.granted_by === "admin" || ticket?.product_id === "admin-pass")
     ? "STLévis - Mensuel - Régulier"
     : "RTC - 1 passage - Général";
   const isLevi = title.startsWith("STLévis");

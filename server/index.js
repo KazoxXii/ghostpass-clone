@@ -1095,22 +1095,32 @@ app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
     created = true;
     audit("auto-user", cleanEmail);
   }
-  const t = {
-    id: "PASS-" + uid(), user_id: u.id, product_id: "admin-pass",
-    title: `Pass ${d.label} (offert)`, count: 1, status: "active",
-    purchased_at: new Date().toISOString(),
-    valid_until: new Date(Date.now() + d.days * 86400000).toISOString(),
-    validated: false, granted_by: "admin",
+  // Deux passes, comme après un abonnement : RTC en 1er sur l'accueil
+  // puis STLévis — même titres que les billets Stripe.
+  const now = new Date();
+  const until = new Date(now.getTime() + d.days * 86400000).toISOString();
+  const base = {
+    count: 1, status: "active", purchased_at: now.toISOString(),
+    valid_until: until, validated: false, granted_by: "admin",
   };
-  tickets.unshift(t);
-  audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${t.valid_until.slice(0, 10)})`);
+  const rtc = {
+    ...base, id: "PASS-" + uid(), user_id: u.id,
+    product_id: "rtc-1", title: "RTC - 1 passage - Général",
+  };
+  const levi = {
+    ...base, id: "PASS-" + uid(), user_id: u.id,
+    product_id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier",
+    plan: planFromDays(d.days), // Monthly / Quarterly / Semi-Annual / Yearly
+  };
+  tickets.unshift(rtc, levi);
+  audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${levi.valid_until.slice(0, 10)})`);
   // Alerte Telegram : pass attribué depuis le panel admin
   telegram.notifyPass({ email: u.email, name: u.name, label: `Pass ${d.label}` });
   res.json({
-    success: true, ticket: t, account_created: created,
+    success: true, ticket: levi, tickets: [rtc, levi], account_created: created,
     message: created
-      ? `Pass ${d.label} attribué à ${u.email} (compte créé automatiquement)`
-      : `Pass ${d.label} attribué à ${u.email}`,
+      ? `Pass ${d.label} (RTC + STLévis) attribué à ${u.email} (compte créé automatiquement)`
+      : `Pass ${d.label} (RTC + STLévis) attribué à ${u.email}`,
   });
 });
 app.get("/admin/users/:id/passes", auth, adminOnly, (req, res) => {
@@ -1480,10 +1490,31 @@ function backfillRealOrders() {
   if (n) console.log(`[state] ${n} commande(s) existante(s) marquée(s) comme vrai(s) paiement(s) Stripe`);
 }
 
+// Les attributions admin d'avant la paire créaient un seul billet
+// « Pass X (offert) » → remplacé par les deux billets standard (RTC + STLévis).
+function migrateLegacyPasses() {
+  let n = 0;
+  for (let i = tickets.length - 1; i >= 0; i--) {
+    const t = tickets[i];
+    if (t.product_id !== "admin-pass") continue;
+    const days = Math.max(1, Math.round((new Date(t.valid_until) - new Date(t.purchased_at)) / 86400000));
+    const base = {
+      count: 1, status: "active", purchased_at: t.purchased_at,
+      valid_until: t.valid_until, validated: false, granted_by: "admin",
+    };
+    const rtc = { ...base, id: "PASS-" + uid(), user_id: t.user_id, product_id: "rtc-1", title: "RTC - 1 passage - Général" };
+    const levi = { ...base, id: "PASS-" + uid(), user_id: t.user_id, product_id: "stlevis-monthly", title: "STLévis - Mensuel - Régulier", plan: planFromDays(days) };
+    tickets.splice(i, 1, rtc, levi);
+    n++;
+  }
+  if (n) console.log(`[state] ${n} pass admin unique(s) converti(s) en paquet RTC + STLévis`);
+}
+
 (async () => {
   await loadState();
   migrateAccounts();
   backfillRealOrders();
+  migrateLegacyPasses();
   // Bot Telegram : polling des commandes + alertes de vente
   telegram.init({
     users, orders, tickets,
