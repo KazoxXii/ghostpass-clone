@@ -1028,16 +1028,21 @@ function subInfo(u) {
   const score = (t) => (t.plan ? 4 : 0) + (t.stripe_sub || t.stripe_session ? 2 : 0);
   cands.sort((a, b) => (score(b) - score(a)) || String(b.valid_until || "").localeCompare(String(a.valid_until || "")));
   const t = cands[0];
-  const days = Math.ceil((new Date(t.valid_until || 0).getTime() - now) / 86400000);
-  const active = t.status === "active" && days > 0;
   const title = String(t.title || "");
   const plan = t.plan ||
     (/Quarterly|Trimestriel/i.test(title) ? "Quarterly"
       : /Semi-Annual|Semestriel/i.test(title) ? "Semi-Annual"
       : /Yearly|Annuel/i.test(title) ? "Yearly" : "Monthly");
+  // Échéance réelle : même logique que la page Plan de l'utilisateur
+  // (purchased_at + durée du forfait, repoussée à chaque renouvellement)
+  const validUntil = t.granted_by === "admin"
+    ? String(t.valid_until || "")
+    : rollForward(t.purchased_at || t.valid_until, PLAN_DAYS[plan] || 30);
+  const days = Math.ceil((new Date(validUntil || 0).getTime() - now) / 86400000);
+  const active = t.status === "active" && days > 0;
   return {
     plan, status: active ? "active" : "expired", days_left: Math.max(0, days),
-    valid_until: t.valid_until || null, auto_renew: !!t.stripe_sub,
+    valid_until: validUntil || null, auto_renew: !!t.stripe_sub,
     source: t.stripe_sub ? "Stripe" : t.stripe_session ? "Stripe" : t.granted_by === "admin" ? "Admin" : "Mock",
   };
 }
