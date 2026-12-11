@@ -71,17 +71,22 @@ async function send(text) {
 }
 
 // --- Statistiques ---------------------------------------------------------
+// Le bot ne compte QUE les vrais paiements Stripe (o.real === true) :
+// les ventes simulées (mocks, seed, tests) sont exclues des bilans.
+const realOrders = () => ctx.orders.filter((o) => o.real === true);
+
 function computeStats() {
   const now = new Date();
   const day = now.toISOString().slice(0, 10);
   const month = now.toISOString().slice(0, 7);
+  const all = realOrders();
   const sum = (arr) => arr.reduce((s, o) => s + o.amount_cents, 0);
-  const today = ctx.orders.filter((o) => o.at.slice(0, 10) === day);
-  const mon = ctx.orders.filter((o) => o.at.slice(0, 7) === month);
+  const today = all.filter((o) => o.at.slice(0, 10) === day);
+  const mon = all.filter((o) => o.at.slice(0, 7) === month);
   return {
     today: { n: today.length, cents: sum(today) },
     month: { n: mon.length, cents: sum(mon) },
-    total: { n: ctx.orders.length, cents: sum(ctx.orders) },
+    total: { n: all.length, cents: sum(all) },
     users: ctx.users.length,
     passes: ctx.tickets.filter((t) => t.status === "active").length,
   };
@@ -102,8 +107,8 @@ function statsText() {
 }
 
 function salesText(limit = 10) {
-  const rows = [...ctx.orders].sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
-  if (!rows.length) return "🧾 Aucune vente pour l'instant.";
+  const rows = realOrders().sort((a, b) => b.at.localeCompare(a.at)).slice(0, limit);
+  if (!rows.length) return "🧾 Aucun paiement réel pour l'instant.";
   const lines = rows.map((o) => {
     const u = ctx.users.find((x) => x.id === o.user_id);
     return `${shortDate(o.at)} · ${u ? u.email : "client #" + o.user_id} · ${productLabel(o.product_id)} · ${money(o.amount_cents)}`;
@@ -176,8 +181,9 @@ function monthlyText(refDate) {
   const prevLabel = MONTHS[pm.getUTCMonth()];
 
   const sum = (arr) => arr.reduce((s, o) => s + o.amount_cents, 0);
-  const monthOrders = ctx.orders.filter((o) => o.at.slice(0, 7) === key);
-  const prevOrders = ctx.orders.filter((o) => o.at.slice(0, 7) === pkey);
+  const real = realOrders();
+  const monthOrders = real.filter((o) => o.at.slice(0, 7) === key);
+  const prevOrders = real.filter((o) => o.at.slice(0, 7) === pkey);
   const cents = sum(monthOrders);
   const prevCents = sum(prevOrders);
   const variation = prevCents
@@ -343,4 +349,4 @@ function init(context) {
   console.log("[telegram] bot Telegram actif (polling toutes les 3 s)");
 }
 
-module.exports = { init, send, notifySale, notifySubscription, notifyPass, notifyPayment, notifyOrder, notifyRenewal, monthlyText };
+module.exports = { init, send, statsText, notifySale, notifySubscription, notifyPass, notifyPayment, notifyOrder, notifyRenewal, monthlyText };

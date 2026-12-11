@@ -93,8 +93,21 @@ export default function AdminUsers() {
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 700 }}>
                 {u.name} {u.banned && <span className="pill gray">Banned</span>} {u.paid && <span className="pill green">Déjà payé</span>}
+                {u.subscription
+                  ? <span className={`pill ${u.subscription.status === "active" ? "green" : "gray"}`}>
+                      {u.subscription.plan}{u.subscription.auto_renew ? " · auto ✓" : ""}
+                    </span>
+                  : <span className="pill gray">Aucun abonnement</span>}
               </div>
-              <div className="hint">{u.email} · Solde {((u.credits || 0) / 100).toFixed(2)}$</div>
+              <div className="hint">
+                {u.email} · Solde {((u.credits || 0) / 100).toFixed(2)}$
+                {u.subscription && (
+                  <> · {u.subscription.status === "active"
+                    ? `abonnement actif jusqu'au ${String(u.subscription.valid_until).slice(0, 10)} (${u.subscription.days_left} j)`
+                    : `abonnement expiré le ${String(u.subscription.valid_until || "").slice(0, 10)}`}
+                    {" · "}{u.subscription.source}</>
+                )}
+              </div>
             </div>
           </div>
           <div className="admin-user-actions">

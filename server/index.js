@@ -513,14 +513,8 @@ app.post("/checkout", auth, (req, res) => {
   }
   carts[req.user.id] = [];
   audit("checkout", `${req.user.email} — ${created.length} billet(s)`);
-  // Alerte Telegram : vente boutique en direct
-  telegram.notifySale({
-    email: req.user.email,
-    name: req.user.name,
-    label: created.map((t) => t.title).join(", "),
-    cents: saleCents,
-    count: created.reduce((s, t) => s + t.count, 0),
-  });
+  // Pas d'alerte Telegram : c'est un paiement simulé (Stripe n'est pas
+  // configuré) — le bot ne doit recevoir que les vrais paiements.
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
@@ -744,7 +738,7 @@ async function grantFromSession(s, { source, fallbackUserId } = {}) {
       const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
       levi.plan = planName;
       mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
-      orders.push({ id: uid(), user_id: user.id, product_id: "stlevis-monthly", amount_cents: planCents, at: new Date().toISOString() });
+      orders.push({ id: uid(), user_id: user.id, product_id: "stlevis-monthly", amount_cents: planCents, at: new Date().toISOString(), real: true, stripe_session: sessionId });
       saleCents = planCents;
       audit("stripe-subscribe", `${user.email} — abonnement ${planName} (Stripe réel)`);
       telegram.notifyPayment({
@@ -773,7 +767,7 @@ async function grantFromSession(s, { source, fallbackUserId } = {}) {
       created.push(t);
       activated.push(`${p.title} ×${l.qty}`);
       saleCents += p.price_cents * l.qty;
-      orders.push({ id: uid(), user_id: user.id, product_id: p.id, amount_cents: p.price_cents * l.qty, at: new Date().toISOString() });
+      orders.push({ id: uid(), user_id: user.id, product_id: p.id, amount_cents: p.price_cents * l.qty, at: new Date().toISOString(), real: true, stripe_session: sessionId });
     }
     if (carts[user.id]) carts[user.id] = [];
     audit("stripe-checkout", `${user.email} — ${created.length} billet(s)`);
@@ -884,8 +878,8 @@ app.post("/stripe/subscribe", auth, (req, res) => {
   const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
   const created = [rtc, levi]; // RTC en 1er position sur l'accueil, comme l'original
   audit("subscribe", `${req.user.email} — abonnement ${planName} (Stripe simulé)`);
-  // Alerte Telegram : abonnement en direct
-  telegram.notifySubscription({ email: req.user.email, name: req.user.name, plan: planName, cents: planCents });
+  // Pas d'alerte Telegram : paiement simulé — le bot ne reçoit que les
+  // vrais paiements Stripe (grantFromSession / webhook / réconciliation).
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
@@ -1022,9 +1016,33 @@ app.get("/admin/stats", auth, adminOnly, (req, res) => {
   });
 });
 
+// Abonnement d'un utilisateur (pour le dashboard admin) : on prend le billet
+// d'abonnement le plus récent (plan mensuel/trim./sem./annuel, Stripe ou mock).
+function subInfo(u) {
+  const now = Date.now();
+  const isSub = (t) => t.plan || t.stripe_sub ||
+    /Mensuel|Quarterly|Semi-Annual|Yearly|Trimestriel|Semestriel|Annuel/i.test(t.title || "");
+  const cands = tickets.filter((t) => t.user_id === u.id && isSub(t));
+  if (!cands.length) return null;
+  cands.sort((a, b) => String(b.valid_until || "").localeCompare(String(a.valid_until || "")));
+  const t = cands[0];
+  const days = Math.ceil((new Date(t.valid_until || 0).getTime() - now) / 86400000);
+  const active = t.status === "active" && days > 0;
+  const title = String(t.title || "");
+  const plan = t.plan ||
+    (/Quarterly|Trimestriel/i.test(title) ? "Quarterly"
+      : /Semi-Annual|Semestriel/i.test(title) ? "Semi-Annual"
+      : /Yearly|Annuel/i.test(title) ? "Yearly" : "Monthly");
+  return {
+    plan, status: active ? "active" : "expired", days_left: Math.max(0, days),
+    valid_until: t.valid_until || null, auto_renew: !!t.stripe_sub,
+    source: t.stripe_sub ? "Stripe" : t.stripe_session ? "Stripe" : t.granted_by === "admin" ? "Admin" : "Mock",
+  };
+}
+
 app.get("/admin/users", auth, adminOnly, (req, res) => {
   const q = (req.query.q || "").toLowerCase();
-  res.json({ users: users.filter((u) => !q || u.email.includes(q) || u.name.toLowerCase().includes(q)).map((u) => ({ ...safeUser(u), banned: !!u.banned, paid: !!u.paid })) });
+  res.json({ users: users.filter((u) => !q || u.email.includes(q) || u.name.toLowerCase().includes(q)).map((u) => ({ ...safeUser(u), banned: !!u.banned, paid: !!u.paid, subscription: subInfo(u) })) });
 });
 
 app.post("/admin/users/:id/ban", auth, adminOnly, (req, res) => { const u = users.find((x) => x.id == req.params.id); if (!u) return res.status(404).json({ error: "Introuvable" }); u.banned = true; audit("ban", u.email); res.json({ success: true }); });
@@ -1443,9 +1461,22 @@ function migrateAccounts() {
   }
 }
 
+// Les ordres des clients qui possèdent un billet Stripe sont de vrais
+// paiements (les ventes simulées n'en ont jamais) → marqués real:true.
+// Les stats Telegram ne comptent QUE ces ordres-là.
+function backfillRealOrders() {
+  const stripeUsers = new Set(tickets.filter((t) => t.stripe_session || t.stripe_sub).map((t) => t.user_id));
+  let n = 0;
+  for (const o of orders) {
+    if (o.real !== true && stripeUsers.has(o.user_id)) { o.real = true; n++; }
+  }
+  if (n) console.log(`[state] ${n} commande(s) existante(s) marquée(s) comme vrai(s) paiement(s) Stripe`);
+}
+
 (async () => {
   await loadState();
   migrateAccounts();
+  backfillRealOrders();
   // Bot Telegram : polling des commandes + alertes de vente
   telegram.init({
     users, orders, tickets,
