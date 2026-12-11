@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { api, session, getDeviceTrustToken, setDeviceTrustToken } from "../api.js";
+import { api, session } from "../api.js";
 import { Icon, Error, Button } from "../components.jsx";
 
 export default function Login() {
@@ -11,7 +11,7 @@ export default function Login() {
   const [showPwd, setShowPwd] = useState(false);
   const [code, setCode] = useState("");
   const [pendingToken, setPendingToken] = useState(null);
-  const [demoCode, setDemoCode] = useState(null);
+  const [resent, setResent] = useState("");
   const [error, setError] = useState("");
   const [pwdError, setPwdError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -31,15 +31,11 @@ export default function Login() {
     setPwdError("");
     setLoading(true);
     try {
-      const res = await api.loginStart(email.trim(), password, getDeviceTrustToken());
-      if (res.trusted) {
-        setDeviceTrustToken(res.deviceTrustToken);
-        session.set({ user: res.user }, res.access_token);
-        navigate("/", { replace: true });
-        return;
-      }
+      // Le serveur envoie automatiquement un e-mail avec le code à6 chiffres
+      const res = await api.loginStart(email.trim(), password);
       setPendingToken(res.pendingToken);
-      setDemoCode(res.demoCode || null);
+      setResent("");
+      setCode("");
       setStep("code");
     } catch (err) {
       setError(err.message);
@@ -54,13 +50,23 @@ export default function Login() {
     setLoading(true);
     try {
       const res = await api.loginVerify(pendingToken, code.trim());
-      setDeviceTrustToken(res.deviceTrustToken);
       session.set({ user: res.user }, res.access_token);
       navigate("/", { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function resendCode() {
+    setError(""); setResent("");
+    try {
+      await api.loginResend(pendingToken);
+      setResent("Nouveau code envoyé ✓ vérifiez votre e-mail.");
+      setCode("");
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -84,7 +90,10 @@ export default function Login() {
         </div>
         <div className="card">
           <Error>{error}</Error>
-          {demoCode && <div className="demo-code">Mode démo — votre code : <strong>{demoCode}</strong></div>}
+          <div className="demo-code" style={{ background: "#eef4ff", border: "1px solid #c7d7f5", color: "#1e3a8a" }}>
+            Un code à 6 chiffres a été envoyé à <strong>{email}</strong>
+          </div>
+          {resent && <div className="success">{resent}</div>}
           <form onSubmit={handleCode}>
             <div className="field">
               <label htmlFor="code">Code à 6 chiffres</label>
@@ -92,15 +101,18 @@ export default function Login() {
                 <input id="code" className="code-input" inputMode="numeric" maxLength={6} placeholder="000000"
                   value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus />
               </div>
-              <p className="hint">Le code expire dans 10 minutes.</p>
+              <p className="hint">Le code expire dans 5 minutes.</p>
             </div>
             <Button type="submit" loading={loading} disabled={code.length !== 6}>
               <Icon.check /> Vérifier
             </Button>
           </form>
           <div className="alt-line">
-            <button className="btn-ghost" onClick={() => { setStep("credentials"); setCode(""); setError(""); }}>
+            <button className="btn-ghost" onClick={() => { setStep("credentials"); setCode(""); setError(""); setResent(""); }}>
               ← Retour
+            </button>
+            <button className="btn-ghost" onClick={resendCode}>
+              Renvoyer le code
             </button>
           </div>
         </div>

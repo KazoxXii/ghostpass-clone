@@ -21,14 +21,15 @@ cd client && npm install && npm run dev
 
 Ouvrir **http://localhost:5173/login**
 
-### Comptes démo
+### Comptes
 
 | Rôle | Email | Mot de passe |
 |---|---|---|
-| Utilisateur | `demo@nonopass.test` | `demo1234` |
-| Admin (back-office) | `admin@nonopass.test` | `admin1234` |
+| Admin (back-office) | `ADMIN_EMAIL` (env, adresse réelle) | `admin1234` |
 
-Le code de vérification 2FA s'affiche à l'écran (mode démo, pas d'envoi email).
+> **Mode démo supprimé** : à chaque connexion, un code à 6 chiffres est envoyé
+> automatiquement par e-mail (Gmail SMTP). Plus aucun code affiché à l'écran,
+> plus de compte `*.nonopass.test`.
 
 ---
 
@@ -144,10 +145,11 @@ Les chemins « .php » de l'original (`api2.ghostpass.org`) sont reproduits tels
 |---|---|---|
 | GET | `/features/check.php?feature=X` | Feature flags |
 | POST | `/auth/register` | Inscription `{name, email, password, invite_code, referral_code}` |
-| POST | `/auth/login/start` | Étape 1 → `{pendingToken, demoCode}` ou connexion directe (device trust) |
+| POST | `/auth/login/start` | Étape 1 → `{pendingToken}` + **e-mail automatique** avec le code à 6 chiffres |
+| POST | `/auth/login/resend` | Renvoie un nouveau code par e-mail |
 | POST | `/auth/login/verify` | Étape 2 `{pendingToken, code}` → `{access_token, user}` |
 | GET | `/auth/me` · POST `/auth/logout` | Session |
-| POST | `/auth/forgot-password` · `/auth/reset-password` | Réinitialisation |
+| POST | `/auth/forgot-password` · `/auth/reset-password` | Réinitialisation (vrai lien envoyé par e-mail, jeton30 min) |
 
 ### Billets, boutique, panier
 | Méthode | Endpoint |
@@ -257,10 +259,10 @@ complète des différences, pour être clair auprès du client :
 |---|---|---|
 | Serveur | Leur backend réel (jamais accédé) | Express maison, port 4000 |
 | Données | Base de données persistante | **En mémoire** (réinitialisées au redémarrage) |
-| 2FA | Envoi réel du code (email/SMS) | **Code affiché à l'écran** |
-| Paiement | Stripe réel | Stripe mocké (crédite le compte) |
-| Emails | Vrais envois (reset, codes…) | Aucun envoi |
-| Comptes | Utilisateurs réels | Démo uniquement (`*.nonopass.test`) |
+| 2FA | Envoi réel du code (email/SMS) | **Envoi réel du code par e-mail (Gmail SMTP)** |
+| Paiement | Stripe réel | Stripe réel (abonnements + panier) |
+| Emails | Vrais envois (reset, codes…) | Vrais envois (codes de connexion, reset) |
+| Comptes | Utilisateurs réels | Utilisateurs réels (inscriptions ouvertes) |
 | Sécurité | Cookies/signatures serveur | Tokens simple en mémoire + localStorage |
 
 ### Usage
@@ -293,10 +295,34 @@ Messages d'erreur repris tels quels : « Email ou mot de passe invalide »,
 
 ## Pistes d'extension
 - Persistance : remplacer la Map en mémoire par SQLite/Postgres.
-- Vrais emails de code 2FA (SMTP/Resend) et vrais liens de reset.
-- Paiement Stripe réel (le flux mock suit déjà sa forme).
+- ~~Vrais emails de code 2FA (SMTP/Resend) et vrais liens de reset.~~ ✅ fait (Gmail SMTP).
+- ~~Paiement Stripe réel (le flux mock suit déjà sa forme).~~ ✅ fait (Checkout + abonnements).
 - QR code réel du billet (librairie `qrcode`).
 - WebSockets pour les annonces en temps réel.
+
+---
+
+## 📧 E-mails réels (Gmail SMTP)
+
+**Le mode démo est supprimé** : tout e-mail est réellement envoyé.
+
+| Événement | E-mail envoyé |
+|---|---|
+| Connexion | Code à 6 chiffres (automatique, à chaque connexion, valable5 min) |
+| « Renvoyer le code » | Nouveau code |
+| Mot de passe oublié | Lien de réinitialisation (jeton aléatoire,30 min) |
+
+### Installation (une fois)
+1. Compte Google → **Sécurité** → activer la **2-Step Verification**.
+2. Toujours en Sécurité → **App passwords** → crée un mot de passe
+   (ex. `NonoPass API`) → copie le **mot de passe d'application (16 caractères)**.
+3. Sur Render, ajoute les env vars :
+   - `SMTP_USER` = ton adresse Gmail
+   - `SMTP_PASS` = le mot de passe d'application
+   - `ADMIN_EMAIL` = ton adresse réelle (compte admin du panel)
+
+Sans ces variables, la connexion renvoie une erreur explicite
+(« Impossible d'envoyer l'e-mail de vérification ») — aucun code n'est affiché.
 
 ---
 

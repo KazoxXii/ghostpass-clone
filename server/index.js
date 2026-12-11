@@ -5,6 +5,7 @@
 const express = require("express");
 const crypto = require("crypto");
 const telegram = require("./telegram.js"); // bot Telegram (ventes en direct)
+const mailer = require("./mailer.js"); // e-mails réels (codes de connexion, reset)
 
 const app = express();
 const PORT = process.env.PORT || 4000;
@@ -83,9 +84,11 @@ app.use((req, res, next) => {
 let nextId = 100;
 const uid = () => ++nextId;
 
+// Adresse réelle de l'admin (env ADMIN_EMAIL) — le mode démo est supprimé.
+const ADMIN_EMAIL = (process.env.ADMIN_EMAIL || "").trim().toLowerCase() || "admin@nonopass.test";
+
 const users = [
-  { id: 1, name: "Utilisateur Démo", email: "demo@nonopass.test", password: "demo1234", inviteCode: "DEMO2026", role: "user", credits: 500, snapchat: "", photo: null, createdAt: "2026-01-15" },
-  { id: 2, name: "Admin", email: "admin@nonopass.test", password: "admin1234", inviteCode: "ADMIN2026", role: "admin", credits: 0, snapchat: "", photo: null, createdAt: "2026-01-01" },
+  { id: 2, name: "Admin", email: ADMIN_EMAIL, password: "admin1234", inviteCode: "ADMIN2026", role: "admin", credits: 0, snapchat: "", photo: null, createdAt: "2026-01-01" },
   { id: 3, name: "Jean Dupont", email: "jean@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 1200, snapchat: "jeandupont", photo: null, createdAt: "2026-03-10" },
   { id: 4, name: "Marie Tremblay", email: "marie@test.fr", password: "password", inviteCode: "DEMO2026", role: "user", credits: 0, snapchat: "mariet", photo: null, createdAt: "2026-04-22" },
 ];
@@ -254,21 +257,46 @@ app.post("/auth/register", (req, res) => {
   res.json({ success: true, user: { id: user.id, name: user.name, email: user.email } });
 });
 
-app.post("/auth/login/start", (req, res) => {
-  const { email, password, deviceTrustToken } = req.body || {};
+// Connexion : mot de passe → code à 6 chiffres envoyé AUTOMATIQUEMENT par
+// e-mail (Gmail SMTP). Le code n'est JAMAIS renvoyé dans la réponse (mode démo
+// supprimé) : chaque connexion déclenche un e-mail de sécurité.
+app.post("/auth/login/start", async (req, res) => {
+  const { email, password } = req.body || {};
   const user = findUser(email);
   if (!user || user.password !== String(password || "")) return res.status(401).json({ error: "Email ou mot de passe invalide" });
 
-  if (deviceTrustToken && deviceTrustToken === "trusted-" + user.email) {
-    const access_token = signToken(user.email), refresh_token = makeToken();
-    sessions.set(access_token, user.email);
-    return res.json({ trusted: true, access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
-  }
-
   const pendingToken = makeToken(), code = makeCode();
   pendingLogins.set(pendingToken, { email: user.email, code, expiresAt: Date.now() + 5 * 60 * 1000 });
-  console.log(`[login] code pour ${user.email} : ${code}`);
-  res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300, demoCode: code });
+  try {
+    await mailer.sendLoginCode(user.email, code);
+    console.log(`[login] code envoyé par e-mail à ${user.email}`);
+  } catch (e) {
+    pendingLogins.delete(pendingToken);
+    console.error("[login] échec envoi e-mail :", e.message);
+    return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+  }
+  res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300 });
+});
+
+// Renvoyer un nouveau code (même session de connexion)
+app.post("/auth/login/resend", async (req, res) => {
+  const { pendingToken } = req.body || {};
+  const pending = pendingLogins.get(String(pendingToken || ""));
+  if (!pending || pending.expiresAt < Date.now()) {
+    pendingLogins.delete(String(pendingToken || ""));
+    return res.status(401).json({ error: "Session expirée, recommencez la connexion" });
+  }
+  const code = makeCode();
+  pending.code = code;
+  pending.expiresAt = Date.now() + 5 * 60 * 1000;
+  try {
+    await mailer.sendLoginCode(pending.email, code);
+    console.log(`[login] code renvoyé par e-mail à ${pending.email}`);
+  } catch (e) {
+    console.error("[login] échec renvoi e-mail :", e.message);
+    return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+  }
+  res.json({ status: "code_sent", expiresInSeconds: 300 });
 });
 
 app.post("/auth/login/verify", (req, res) => {
@@ -280,7 +308,7 @@ app.post("/auth/login/verify", (req, res) => {
   const user = findUser(pending.email);
   const access_token = signToken(user.email), refresh_token = makeToken();
   sessions.set(access_token, user.email);
-  res.json({ access_token, refresh_token, deviceTrustToken: "trusted-" + user.email, user: safeUser(user) });
+  res.json({ access_token, refresh_token, user: safeUser(user) });
 });
 
 function safeUser(u) {
@@ -290,21 +318,37 @@ function safeUser(u) {
 app.get("/auth/me", auth, (req, res) => res.json({ user: safeUser(req.user) }));
 app.post("/auth/logout", auth, (req, res) => { if (req.token) { sessions.delete(req.token); revokedTokens.add(req.token); } res.json({ success: true }); });
 
-app.post("/auth/forgot-password", (req, res) => {
+// Mot de passe oublié : vrai lien envoyé par e-mail (jeton aléatoire,
+// valable30 min). L'ancien jeton « demo- » est supprimé (faille de sécurité).
+const resetTokens = new Map();
+app.post("/auth/forgot-password", async (req, res) => {
   const { email } = req.body || {};
-  if (!findUser(email)) return res.json({ success: true, message: "Si l'adresse existe, un lien a été envoyé" });
-  res.json({ success: true, message: "Si l'adresse existe, un lien a été envoyé", demoLink: "/reset-password?token=demo-" + encodeURIComponent(email) });
+  const user = findUser(email);
+  if (user) {
+    const token = makeToken();
+    resetTokens.set(token, { email: user.email, expiresAt: Date.now() + 30 * 60 * 1000 });
+    try {
+      await mailer.sendResetLink(user.email, token);
+      console.log(`[reset] lien envoyé par e-mail à ${user.email}`);
+    } catch (e) {
+      console.error("[reset] échec envoi e-mail :", e.message);
+    }
+  }
+  // Réponse identique que l'adresse existe ou non (pas d'énumération)
+  res.json({ success: true, message: "Si l'adresse existe, un lien a été envoyé" });
 });
 
 app.post("/auth/reset-password", (req, res) => {
   const { token, password } = req.body || {};
-  if (!token || !String(token).startsWith("demo-")) return res.status(400).json({ error: "Lien invalide ou expiré" });
-  const email = decodeURIComponent(String(token).slice(5));
-  const user = findUser(email);
-  if (!user) return res.status(400).json({ error: "Lien invalide ou expiré" });
+  const key = String(token || "");
+  const pending = resetTokens.get(key);
+  if (!pending || pending.expiresAt < Date.now()) { resetTokens.delete(key); return res.status(400).json({ error: "Lien invalide ou expiré" }); }
+  const user = findUser(pending.email);
+  if (!user) { resetTokens.delete(key); return res.status(400).json({ error: "Lien invalide ou expiré" }); }
   if (!password || String(password).length < 6) return res.status(400).json({ error: "Mot de passe trop court" });
   user.password = String(password);
-  audit("reset-password", email);
+  resetTokens.delete(key);
+  audit("reset-password", user.email);
   res.json({ success: true });
 });
 
@@ -1209,8 +1253,31 @@ if (STATE_TOKEN && STATE_REPO) {
   process.on("SIGINT", () => saveState(true).finally(() => process.exit(0)));
 }
 
+// Mode démo supprimé : à chaque démarrage, le compte admin porte l'adresse
+// réelle (env ADMIN_EMAIL) et le compte démo + ses données sont supprimés
+// (y compris dans l'état restauré depuis GitHub).
+function migrateAccounts() {
+  const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
+  const a = users.find((u) => u.role === "admin");
+  if (adminEmail && a && a.email !== adminEmail && !findUser(adminEmail)) {
+    console.log(`[accounts] admin → ${adminEmail}`);
+    a.email = adminEmail;
+  }
+  const i = users.findIndex((u) => u.email === "demo@nonopass.test");
+  if (i >= 0) {
+    const id = users[i].id;
+    users.splice(i, 1);
+    for (let k = tickets.length - 1; k >= 0; k--) if (tickets[k].user_id === id) tickets.splice(k, 1);
+    for (let k = orders.length - 1; k >= 0; k--) if (orders[k].user_id === id) orders.splice(k, 1);
+    delete carts[id];
+    for (const [tok, mail] of sessions) if (mail === "demo@nonopass.test") sessions.delete(tok);
+    console.log("[accounts] compte démo supprimé (mode démo retiré)");
+  }
+}
+
 (async () => {
   await loadState();
+  migrateAccounts();
   // Bot Telegram : polling des commandes + alertes de vente
   telegram.init({
     users, orders, tickets,
@@ -1219,8 +1286,7 @@ if (STATE_TOKEN && STATE_REPO) {
   });
   app.listen(PORT, () => {
     console.log(`\n  NonoPass Clone API → http://localhost:${PORT}\n`);
-    console.log("  Comptes démo :");
-    console.log("    User : demo@nonopass.test / demo1234");
-    console.log("    Admin: admin@nonopass.test / admin1234\n");
+    console.log(`  Admin : ${ADMIN_EMAIL} / admin1234 (code reçu par e-mail)`);
+    console.log(`  E-mails : ${mailer.isConfigured() ? "Gmail SMTP configuré ✓" : "SMTP NON configuré (SMTP_USER / SMTP_PASS)"}\n`);
   });
 })();

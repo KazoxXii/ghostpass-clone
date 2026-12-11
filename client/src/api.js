@@ -20,8 +20,11 @@ export const api = {
   checkFeature: (f) => request(`/features/check.php?feature=${encodeURIComponent(f)}`),
 
   // --- Auth ---
-  loginStart: (email, password, deviceTrustToken = null) =>
-    request("/auth/login/start", { method: "POST", body: JSON.stringify({ email, password, deviceTrustToken }) }),
+  // Connexion : le serveur envoie le code à6 chiffres par e-mail (automatique)
+  loginStart: (email, password) =>
+    request("/auth/login/start", { method: "POST", body: JSON.stringify({ email, password }) }),
+  loginResend: (pendingToken) =>
+    request("/auth/login/resend", { method: "POST", body: JSON.stringify({ pendingToken }) }),
   loginVerify: (pendingToken, code) =>
     request("/auth/login/verify", { method: "POST", body: JSON.stringify({ pendingToken, code }) }),
   register: (name, email, password, invite_code, referral_code) =>
@@ -138,8 +141,8 @@ export const session = {
     localStorage.removeItem("np_device_token");
   },
 };
-export const getDeviceTrustToken = () => localStorage.getItem("np_device_token");
-export const setDeviceTrustToken = (t) => { if (t) localStorage.setItem("np_device_token", t); };
+// (l'appareil de confiance a été supprimé : un code est envoyé par e-mail à
+// CHAQUE connexion)
 
 // --- Cache local : affichage instantané + rafraîchissement en arrière-plan ---
 /** Couleurs des deux ronds du jour (valables 12 h, changent 1×/jour) */
