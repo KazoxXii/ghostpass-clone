@@ -11,6 +11,7 @@ export default function Login() {
   const [showPwd, setShowPwd] = useState(false);
   const [code, setCode] = useState("");
   const [pendingToken, setPendingToken] = useState(null);
+  const [demoCode, setDemoCode] = useState(null);
   const [resent, setResent] = useState("");
   const [error, setError] = useState("");
   const [pwdError, setPwdError] = useState("");
@@ -34,6 +35,7 @@ export default function Login() {
       // Le serveur envoie automatiquement un e-mail avec le code à6 chiffres
       const res = await api.loginStart(email.trim(), password);
       setPendingToken(res.pendingToken);
+      setDemoCode(res.demoCode || null); // présent seulement si SMTP non configuré
       setResent("");
       setCode("");
       setStep("code");
@@ -90,9 +92,13 @@ export default function Login() {
         </div>
         <div className="card">
           <Error>{error}</Error>
-          <div className="demo-code" style={{ background: "#eef4ff", border: "1px solid #c7d7f5", color: "#1e3a8a" }}>
-            Un code à 6 chiffres a été envoyé à <strong>{email}</strong>
-          </div>
+          {demoCode ? (
+            <div className="demo-code">Code de vérification : <strong>{demoCode}</strong></div>
+          ) : (
+            <div className="demo-code" style={{ background: "#eef4ff", border: "1px solid #c7d7f5", color: "#1e3a8a" }}>
+              Un code à 6 chiffres a été envoyé à <strong>{email}</strong>
+            </div>
+          )}
           {resent && <div className="success">{resent}</div>}
           <form onSubmit={handleCode}>
             <div className="field">

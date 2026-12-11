@@ -14,21 +14,34 @@ export function SubscriptionSuccess() {
   const [status, setStatus] = useState(sessionId ? "loading" : "done");
   const [tickets, setTickets] = useState([]);
   const [error, setError] = useState("");
+  const [retry, setRetry] = useState(0);
 
+  // Vérification du paiement : jusqu'à4 tentatives (2 s d'écart) pour absorber
+  // un éventuel retard de Stripe sur payment_status. Même si cette page échoue,
+  // le webhook + la réconciliation serveur activent les billets automatiquement.
   useEffect(() => {
     if (!sessionId) return;
     let alive = true;
-    api.confirmCheckout(sessionId)
-      .then((r) => {
+    const tryConfirm = async (n) => {
+      try {
+        const r = await api.confirmCheckout(sessionId);
         if (!alive) return;
         setTickets(r.tickets || []);
         setStatus("done");
         // On vide le cache local : l'accueil affiche les nouveaux billets
         try { localStorage.removeItem("np_tickets"); } catch {}
-      })
-      .catch((e) => { if (alive) { setError(e.message || "Paiement non confirmé"); setStatus("error"); } });
+      } catch (e) {
+        if (!alive) return;
+        if (n < 4) { setTimeout(() => { if (alive) tryConfirm(n + 1); }, 2000); return; }
+        setError(e.message || "Paiement non confirmé");
+        setStatus("error");
+      }
+    };
+    setStatus("loading");
+    setError("");
+    tryConfirm(1);
     return () => { alive = false; };
-  }, [sessionId]);
+  }, [sessionId, retry]);
 
   if (status === "loading") {
     return (
@@ -50,6 +63,17 @@ export function SubscriptionSuccess() {
           </div>
           <h1>Paiement non confirmé</h1>
           <p>{error}</p>
+          <p style={{ fontSize: 13, color: "#6b7280", margin: "8px 0 0" }}>
+            Votre paiement est bien enregistré : vos billets seront activés
+            automatiquement dans quelques instants.
+          </p>
+          <button
+            className="success-home"
+            style={{ background: "none", border: "none", cursor: "pointer", font: "inherit", color: "var(--brand)", fontWeight: 600, marginTop: 12 }}
+            onClick={() => setRetry((r) => r + 1)}
+          >
+            Réessayer la vérification
+          </button>
           <a href="/store" className="success-home">Retour à la boutique</a>
         </div>
       </div>

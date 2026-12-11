@@ -9,6 +9,57 @@ const mailer = require("./mailer.js"); // e-mails réels (codes de connexion, re
 
 const app = express();
 const PORT = process.env.PORT || 4000;
+
+// ---------------------------------------------------------------------------
+// WEBHOOK STRIPE — enregistré AVANT express.json() : la signature HMAC se
+// vérifie sur le corps BRUT reçu. C'est la garantie principale qu'un paiement
+// devient un billet MÊME si le client ne revient jamais sur le site
+// (onglet fermé, échec de redirection mobile, course sur payment_status…).
+//   STRIPE_WEBHOOK_SECRET = secret de l'endpoint (env Render)
+// ---------------------------------------------------------------------------
+const STRIPE_WEBHOOK_SECRET = process.env.STRIPE_WEBHOOK_SECRET || "";
+
+function verifyWebhookSignature(raw, header, secret) {
+  try {
+    const parts = {};
+    String(header || "").split(",").forEach((p) => {
+      const i = p.indexOf("=");
+      if (i > 0) parts[p.slice(0, i).trim()] = p.slice(i + 1).trim();
+    });
+    if (!parts.t || !parts.v1) return false;
+    if (Math.abs(Date.now() / 1000 - Number(parts.t)) > 300) return false; // tolérance 5 min
+    const expected = crypto.createHmac("sha256", secret).update(`${parts.t}.${raw}`).digest("hex");
+    return crypto.timingSafeEqual(Buffer.from(expected, "utf8"), Buffer.from(parts.v1, "utf8"));
+  } catch {
+    return false;
+  }
+}
+
+app.post("/stripe/webhook", express.raw({ type: "application/json" }), async (req, res) => {
+  if (!process.env.STRIPE_SECRET_KEY) return res.json({ received: true });
+  if (!STRIPE_WEBHOOK_SECRET) { console.warn("[stripe/webhook] STRIPE_WEBHOOK_SECRET absent → événement ignoré"); return res.json({ received: true }); }
+  const raw = req.body; // Buffer (corps brut)
+  if (!verifyWebhookSignature(raw, req.headers["stripe-signature"], STRIPE_WEBHOOK_SECRET))
+    return res.status(400).send("Signature invalide");
+  let event;
+  try { event = JSON.parse(raw.toString()); } catch { return res.status(400).send("Payload invalide"); }
+  try {
+    if (event.type === "checkout.session.completed") {
+      const s = event.data.object;
+      if (s.payment_status === "paid") {
+        const r = await grantFromSession(s, { source: "Webhook Stripe" });
+        console.log(`[stripe/webhook] checkout.session.completed ${s.id} → ${r.already ? "déjà activé" : r.error || "billets créés"}`);
+      }
+    } else if (event.type === "invoice.paid") {
+      handleRenewal(event.data.object);
+    }
+    res.json({ received: true });
+  } catch (e) {
+    console.error("[stripe/webhook]", e.message);
+    res.status(500).send("Erreur");
+  }
+});
+
 app.use(express.json());
 
 // CORS : autoriser le front hébergé ailleurs (Vercel) à appeler l'API
@@ -267,15 +318,26 @@ app.post("/auth/login/start", async (req, res) => {
 
   const pendingToken = makeToken(), code = makeCode();
   pendingLogins.set(pendingToken, { email: user.email, code, expiresAt: Date.now() + 5 * 60 * 1000 });
-  try {
-    await mailer.sendLoginCode(user.email, code);
-    console.log(`[login] code envoyé par e-mail à ${user.email}`);
-  } catch (e) {
-    pendingLogins.delete(pendingToken);
-    console.error("[login] échec envoi e-mail :", e.message);
-    return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+
+  // MODE RÉEL : SMTP configuré → e-mail automatique, le code n'est JAMAIS
+  // renvoyé dans la réponse.
+  if (mailer.isConfigured()) {
+    try {
+      await mailer.sendLoginCode(user.email, code);
+      console.log(`[login] code envoyé par e-mail à ${user.email}`);
+    } catch (e) {
+      pendingLogins.delete(pendingToken);
+      console.error("[login] échec envoi e-mail :", e.message);
+      return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+    }
+    return res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300 });
   }
-  res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300 });
+
+  // TEMPORAIRE (SMTP non configuré sur Render) : le code est renvoyé dans la
+  // réponse. Dès que SMTP_USER / SMTP_PASS sont posés, l'e-mail réel prend le
+  // relais automatiquement et cette branche disparaît.
+  console.warn(`[login] SMTP non configuré → code affiché (mode transitoire) pour ${user.email}`);
+  res.json({ status: "code_sent", pendingToken, expiresInSeconds: 300, demoCode: code });
 });
 
 // Renvoyer un nouveau code (même session de connexion)
@@ -289,14 +351,17 @@ app.post("/auth/login/resend", async (req, res) => {
   const code = makeCode();
   pending.code = code;
   pending.expiresAt = Date.now() + 5 * 60 * 1000;
-  try {
-    await mailer.sendLoginCode(pending.email, code);
-    console.log(`[login] code renvoyé par e-mail à ${pending.email}`);
-  } catch (e) {
-    console.error("[login] échec renvoi e-mail :", e.message);
-    return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+  if (mailer.isConfigured()) {
+    try {
+      await mailer.sendLoginCode(pending.email, code);
+      console.log(`[login] code renvoyé par e-mail à ${pending.email}`);
+    } catch (e) {
+      console.error("[login] échec renvoi e-mail :", e.message);
+      return res.status(502).json({ error: "Impossible d'envoyer l'e-mail de vérification. Réessayez dans un instant." });
+    }
+    return res.json({ status: "code_sent", expiresInSeconds: 300 });
   }
-  res.json({ status: "code_sent", expiresInSeconds: 300 });
+  res.json({ status: "code_sent", expiresInSeconds: 300, demoCode: code });
 });
 
 app.post("/auth/login/verify", (req, res) => {
@@ -451,6 +516,7 @@ app.post("/checkout", auth, (req, res) => {
   // Alerte Telegram : vente boutique en direct
   telegram.notifySale({
     email: req.user.email,
+    name: req.user.name,
     label: created.map((t) => t.title).join(", "),
     cents: saleCents,
     count: created.reduce((s, t) => s + t.count, 0),
@@ -618,6 +684,136 @@ app.post("/stripe/create-checkout-session", auth, async (req, res) => {
   }
 });
 
+// ---------------------------------------------------------------------------
+// Activation idempotente d'une session Checkout Stripe PAYÉE — utilisée par
+// TROIS chemins pour qu'un paiement ne soit JAMAIS perdu :
+//   1. /stripe/confirm    — retour du client sur /subscription-success
+//   2. /stripe/webhook    — notification instantanée signée de Stripe
+//   3. reconcileStripe()  — filet de sécurité (démarrage + toutes les10 min)
+// Chaque activation envoie la notif Telegram détaillée (infos client + paiement).
+// ---------------------------------------------------------------------------
+const granting = new Set(); // évite un double billet si2 chemins se croisent
+
+async function sessionCard(s) {
+  try {
+    const pi = typeof s.payment_intent === "string" ? s.payment_intent : s.payment_intent?.id;
+    if (!pi) return "carte";
+    const d = await stripeCall("GET", `payment_intents/${encodeURIComponent(pi)}?expand[]=charges`, null);
+    const card = d?.charges?.data?.[0]?.payment_method_details?.card;
+    if (!card) return "carte";
+    const brand = { visa: "Visa", mastercard: "Mastercard", "american express": "Amex" }[String(card.brand || "").toLowerCase()] || "Carte";
+    return card.last4 ? `${brand} ••••${card.last4}` : brand;
+  } catch { return "carte"; }
+}
+
+async function grantFromSession(s, { source, fallbackUserId } = {}) {
+  const sessionId = s.id;
+  const already = tickets.filter((t) => t.stripe_session === sessionId);
+  if (already.length) return { already: true, tickets: already };
+  if (granting.has(sessionId)) return { already: true, tickets: [] };
+  granting.add(sessionId);
+  try {
+    let user = null;
+    if (s.metadata?.user_id) user = users.find((u) => String(u.id) === String(s.metadata.user_id));
+    if (!user && s.customer_email) user = findUser(s.customer_email);
+    if (!user && fallbackUserId) user = users.find((u) => u.id === fallbackUserId);
+    if (!user) return { error: "utilisateur introuvable", tickets: [] };
+
+    const kind = s.metadata?.kind || "plan";
+    const subId = typeof s.subscription === "string" ? s.subscription : s.subscription?.id || "";
+    const created = [];
+    const activated = [];
+    let planName = null, saleCents = 0;
+
+    if (kind === "plan") {
+      planName = SUB_PLAN_IDS[s.metadata.plan] || "Monthly";
+      const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000, Yearly: 10000 }[planName] || 1500;
+      const in90 = new Date(Date.now() + 90 * 60000).toISOString();
+      const mk = (id, product_id, title) => {
+        const t = {
+          id, user_id: user.id, product_id, title, count: 1, status: "active",
+          purchased_at: new Date().toISOString(), valid_until: in90, validated: id === "sub-mock",
+          stripe_session: sessionId, ...(subId ? { stripe_sub: subId } : {}),
+        };
+        tickets = tickets.filter((x) => !(x.user_id === user.id && (x.title === title || x.id === id)));
+        tickets.unshift(t);
+        created.push(t);
+        activated.push(title);
+        return t;
+      };
+      const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
+      levi.plan = planName;
+      mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
+      orders.push({ id: uid(), user_id: user.id, product_id: "stlevis-monthly", amount_cents: planCents, at: new Date().toISOString() });
+      saleCents = planCents;
+      audit("stripe-subscribe", `${user.email} — abonnement ${planName} (Stripe réel)`);
+      telegram.notifyPayment({
+        name: user.name, email: user.email, userId: user.id, plan: planName,
+        label: `NonoPass ${planName}`, cents: saleCents, currency: s.currency || "cad",
+        sessionId, subscriptionId: subId, card: await sessionCard(s), source,
+        activated, at: new Date().toISOString(),
+      });
+      return { tickets: created, plan: planName, user, cents: saleCents, kind };
+    }
+
+    // Panier : activation des articles commandés
+    const lines = JSON.parse(s.metadata?.items || "[]");
+    for (const l of lines) {
+      const p = products.find((x) => x.id === l.product_id);
+      if (!p) continue;
+      const days = p.type === "subscription" ? 30 : 1;
+      const t = {
+        id: "TCK-" + Math.floor(1000 + Math.random() * 9000),
+        user_id: user.id, product_id: p.id, title: p.title, count: l.qty,
+        status: "active", purchased_at: new Date().toISOString(),
+        valid_until: new Date(Date.now() + days * 86400000).toISOString(),
+        validated: false, stripe_session: sessionId, ...(subId ? { stripe_sub: subId } : {}),
+      };
+      tickets.unshift(t);
+      created.push(t);
+      activated.push(`${p.title} ×${l.qty}`);
+      saleCents += p.price_cents * l.qty;
+      orders.push({ id: uid(), user_id: user.id, product_id: p.id, amount_cents: p.price_cents * l.qty, at: new Date().toISOString() });
+    }
+    if (carts[user.id]) carts[user.id] = [];
+    audit("stripe-checkout", `${user.email} — ${created.length} billet(s)`);
+    telegram.notifyOrder({
+      name: user.name, email: user.email, userId: user.id,
+      items: lines.map((l) => {
+        const p = products.find((x) => x.id === l.product_id);
+        return { title: p ? p.title : l.title, qty: l.qty, cents: (p ? p.price_cents : l.price_cents || 0) * l.qty };
+      }),
+      cents: saleCents, currency: s.currency || "cad", sessionId, subscriptionId: subId,
+      card: await sessionCard(s), source, at: new Date().toISOString(),
+    });
+    return { tickets: created, user, cents: saleCents, kind };
+  } finally {
+    granting.delete(sessionId);
+  }
+}
+
+// Renouvellement d'abonnement (invoice.paid sur un cycle) : repousse la
+// validité des billets liés à l'abonnement Stripe + notif Telegram.
+function handleRenewal(inv) {
+  if (inv?.billing_reason !== "subscription_cycle") return;
+  const subId = typeof inv.subscription === "string" ? inv.subscription : inv.subscription?.id;
+  if (!subId) return;
+  const holder = tickets.find((t) => t.stripe_sub === subId && t.plan);
+  if (!holder) return;
+  const days = PLAN_DAYS[holder.plan] || 30;
+  const next = rollForward(holder.valid_until, days);
+  holder.valid_until = next;
+  tickets.filter((t) => t.stripe_session === holder.stripe_session && t !== holder)
+    .forEach((t) => { t.valid_until = next; });
+  const u = users.find((x) => x.id === holder.user_id);
+  audit("stripe-renew", `${u ? u.email : holder.user_id} — ${holder.plan} renouvelé`);
+  telegram.notifyRenewal({
+    name: u?.name, email: u?.email, plan: holder.plan,
+    cents: inv.amount_paid || 0, currency: inv.currency || "cad",
+    subscriptionId: subId, next,
+  });
+}
+
 // Confirmation après retour de Stripe : vérifie le paiement puis active
 app.post("/stripe/confirm", auth, async (req, res) => {
   if (!STRIPE_KEY) return res.status(503).json({ error: "Stripe non configuré" });
@@ -629,70 +825,38 @@ app.post("/stripe/confirm", auth, async (req, res) => {
     if (String(s.metadata?.user_id || "") !== String(req.user.id))
       return res.status(403).json({ error: "Session non autorisée" });
     if (s.payment_status !== "paid") return res.status(402).json({ error: "Paiement non confirmé" });
-
-    // Idempotence : le forfait a déjà été activé pour cette session
-    const already = tickets.filter((t) => t.stripe_session === session_id);
-    if (already.length) return res.json({ success: true, tickets: already, already: true });
-
-    const kind = s.metadata?.kind || "plan";
-    const created = [];
-
-    if (kind === "plan") {
-      const planName = SUB_PLAN_IDS[s.metadata.plan] || "Monthly";
-      const planCents = { Monthly: 1500, Quarterly: 3000, "Semi-Annual": 6000, Yearly: 10000 }[planName] || 1500;
-      const in90 = new Date(Date.now() + 90 * 60000).toISOString();
-      const mk = (id, product_id, title) => {
-        const t = {
-          id, user_id: req.user.id, product_id, title, count: 1, status: "active",
-          purchased_at: new Date().toISOString(), valid_until: in90, validated: id === "sub-mock",
-          stripe_session: session_id,
-        };
-        tickets = tickets.filter((x) => !(x.user_id === req.user.id && (x.title === title || x.id === id)));
-        tickets.unshift(t);
-        created.push(t);
-        return t;
-      };
-      const levi = mk("levi-mock", "stlevis-monthly", "STLévis - Mensuel - Régulier");
-      levi.plan = planName;
-      const rtc = mk("sub-mock", "rtc-1", "RTC - 1 passage - Général");
-      orders.push({ id: uid(), user_id: req.user.id, product_id: "stlevis-monthly", amount_cents: planCents, at: new Date().toISOString() });
-      audit("stripe-subscribe", `${req.user.email} — abonnement ${planName} (Stripe réel)`);
-      telegram.notifySubscription({ email: req.user.email, plan: planName, cents: planCents });
-      return res.json({ success: true, plan: planName, tickets: [rtc, levi] });
-    }
-
-    // Panier : activation des articles commandés
-    const lines = JSON.parse(s.metadata?.items || "[]");
-    let saleCents = 0;
-    for (const l of lines) {
-      const p = products.find((x) => x.id === l.product_id);
-      if (!p) continue;
-      const days = p.type === "subscription" ? 30 : 1;
-      const t = {
-        id: "TCK-" + Math.floor(1000 + Math.random() * 9000),
-        user_id: req.user.id, product_id: p.id, title: p.title, count: l.qty,
-        status: "active", purchased_at: new Date().toISOString(),
-        valid_until: new Date(Date.now() + days * 86400000).toISOString(),
-        validated: false, stripe_session: session_id,
-      };
-      tickets.unshift(t);
-      created.push(t);
-      saleCents += p.price_cents * l.qty;
-      orders.push({ id: uid(), user_id: req.user.id, product_id: p.id, amount_cents: p.price_cents * l.qty, at: new Date().toISOString() });
-    }
-    carts[req.user.id] = [];
-    audit("stripe-checkout", `${req.user.email} — ${created.length} billet(s)`);
-    telegram.notifySale({
-      email: req.user.email,
-      label: created.map((t) => t.title).join(", "),
-      cents: saleCents,
-      count: created.reduce((a, t) => a + t.count, 0),
-    });
-    res.json({ success: true, tickets: created });
+    const r = await grantFromSession(s, { source: "Page de confirmation", fallbackUserId: req.user.id });
+    if (r.already) return res.json({ success: true, tickets: r.tickets, already: true });
+    if (r.error) return res.status(404).json({ error: "Compte introuvable pour cette session" });
+    res.json({ success: true, plan: r.plan, tickets: r.tickets });
   } catch (e) {
     res.status(500).json({ error: e.message });
   }
 });
+
+// Réconciliation : récupère tout paiement Stripe payé mais jamais activé
+// (webhook en retard, client parti sans revenir…). Au démarrage + toutes les10 min.
+async function reconcileStripe() {
+  if (!STRIPE_KEY) return;
+  try {
+    const d = await stripeCall("GET", "checkout/sessions?limit=100", null);
+    if (d.error) { console.error("[stripe] réconciliation :", d.error.message); return; }
+    let fixed = 0, skipped = 0;
+    for (const s of d.data || []) {
+      if (s.payment_status !== "paid") continue;
+      const r = await grantFromSession(s, { source: "Réconciliation automatique" });
+      if (r.already) continue;
+      if (r.error) { skipped++; continue; }
+      if (r.tickets && r.tickets.length) fixed++;
+    }
+    if (fixed) console.log(`[stripe] réconciliation : ${fixed} paiement(s) activé(s)`);
+    if (skipped) console.warn(`[stripe] réconciliation : ${skipped} session(s) payée(s) sans compte correspondant`);
+  } catch (e) {
+    console.error("[stripe] réconciliation échouée :", e.message);
+  }
+}
+setTimeout(() => reconcileStripe().catch(() => {}), 45 * 1000);
+setInterval(() => reconcileStripe().catch(() => {}), 10 * 60 * 1000);
 
 // Abonnement (Stripe simulé) : après paiement, 2 billets sur l'accueil
 // Le forfait choisi (monthly/quarterly/semiannual) est mémorisé sur le billet
@@ -721,7 +885,7 @@ app.post("/stripe/subscribe", auth, (req, res) => {
   const created = [rtc, levi]; // RTC en 1er position sur l'accueil, comme l'original
   audit("subscribe", `${req.user.email} — abonnement ${planName} (Stripe simulé)`);
   // Alerte Telegram : abonnement en direct
-  telegram.notifySubscription({ email: req.user.email, plan: planName, cents: planCents });
+  telegram.notifySubscription({ email: req.user.email, name: req.user.name, plan: planName, cents: planCents });
   res.json({ success: true, tickets: created, message: "Paiement confirmé" });
 });
 
@@ -916,7 +1080,7 @@ app.post("/admin/users/assign-pass", auth, adminOnly, (req, res) => {
   tickets.unshift(t);
   audit("assign-pass", `${u.email} — ${d.label} (jusqu'au ${t.valid_until.slice(0, 10)})`);
   // Alerte Telegram : pass attribué depuis le panel admin
-  telegram.notifyPass({ email: u.email, label: `Pass ${d.label}` });
+  telegram.notifyPass({ email: u.email, name: u.name, label: `Pass ${d.label}` });
   res.json({
     success: true, ticket: t, account_created: created,
     message: created
@@ -1257,6 +1421,10 @@ if (STATE_TOKEN && STATE_REPO) {
 // réelle (env ADMIN_EMAIL) et le compte démo + ses données sont supprimés
 // (y compris dans l'état restauré depuis GitHub).
 function migrateAccounts() {
+  // Mode transitoire : tant que le SMTP réel n'est pas configuré, les comptes
+  // existants sont conservés (sinon personne ne pourrait plus se connecter).
+  // Dès que SMTP_USER / SMTP_PASS sont posés → admin réel + démo supprimé.
+  if (!mailer.isConfigured()) return;
   const adminEmail = (process.env.ADMIN_EMAIL || "").trim().toLowerCase();
   const a = users.find((u) => u.role === "admin");
   if (adminEmail && a && a.email !== adminEmail && !findUser(adminEmail)) {

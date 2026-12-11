@@ -241,16 +241,92 @@ function maybeMonthlyDigest() {
 }
 
 // --- Alertes (appelées par index.js) -------------------------------------
-function notifySale({ email, label, cents, count }) {
+function notifySale({ email, name, label, cents, count }) {
   return send(
-    `🛒 VENTE · ${email}\n${label}${count > 1 ? ` ×${count}` : ""} · ${money(cents)}`,
+    `🛒 VENTE · ${name ? name + " · " : ""}${email}\n${label}${count > 1 ? ` ×${count}` : ""} · ${money(cents)}`,
   );
 }
-function notifySubscription({ email, plan, cents }) {
-  return send(`💳 ABONNEMENT ${plan} · ${email} · ${money(cents)}`);
+function notifySubscription({ email, name, plan, cents }) {
+  return send(`💳 ABONNEMENT ${plan} · ${name ? name + " · " : ""}${email} · ${money(cents)}`);
 }
-function notifyPass({ email, label }) {
-  return send(`🎁 PASS OFFERT · ${label} · ${email}`);
+function notifyPass({ email, name, label }) {
+  return send(`🎁 PASS OFFERT · ${label} · ${name ? name + " · " : ""}${email}`);
+}
+
+// --- Alertes paiement DÉTAILLÉES (toutes les infos du client) --------------
+const fmtWhen = (iso) => {
+  const d = iso ? new Date(iso) : new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return `${p(d.getDate())}/${p(d.getMonth() + 1)}/${d.getFullYear()} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
+
+/**
+ * Confirmation de paiement avec TOUTES les informations du client :
+ * nom, email, user id, montant, forfait, moyen de paiement (marque + dernieres
+ * chiffres), session Stripe, abonnement, date, source, billets activés.
+ * Appelée par /stripe/confirm, le webhook Stripe et la réconciliation.
+ */
+function notifyPayment({
+  name, email, userId, plan, label, cents, currency = "cad",
+  sessionId, subscriptionId, card, source, activated, at,
+}) {
+  const lines = [
+    `✅ PAIEMENT CONFIRMÉ · ${label || plan || "Abonnement"}`,
+    "━━━━━━━━━━━━━━━━",
+    `👤 Client : ${name || "—"}`,
+    `📧 Email : ${email || "—"}`,
+    userId ? `🆔 User ID : ${userId}` : null,
+    `💰 Montant : ${money(cents)} ${String(currency || "cad").toUpperCase()}`,
+    plan ? `📦 Forfait : ${plan}` : null,
+    `💳 Paiement : ${card || "carte"}`,
+    sessionId ? `🔑 Session : ${sessionId}` : null,
+    subscriptionId ? `🔗 Abonnement : ${subscriptionId}` : null,
+    `📅 Date : ${fmtWhen(at)}`,
+    source ? `🧭 Source : ${source}` : null,
+    "━━━━━━━━━━━━━━━━",
+    activated && activated.length
+      ? `🎟️ Billets activés :\n${activated.map((t) => `   • ${t}`).join("\n")}`
+      : null,
+  ].filter(Boolean);
+  return send(lines.join("\n"));
+}
+
+/** Reçu de commande boutique : articles détaillés + infos client + paiement */
+function notifyOrder({
+  name, email, userId, items, cents, currency = "cad",
+  sessionId, subscriptionId, card, source, at,
+}) {
+  const list = (items || []).map((i) => `   • ${i.title} ×${i.qty} — ${money(i.cents)}`).join("\n");
+  const lines = [
+    `🛒 COMMANDE REÇUE`,
+    "━━━━━━━━━━━━━━━━",
+    `👤 Client : ${name || "—"}`,
+    `📧 Email : ${email || "—"}`,
+    userId ? `🆔 User ID : ${userId}` : null,
+    `💰 Total : ${money(cents)} ${String(currency || "cad").toUpperCase()}`,
+    `📦 Articles :\n${list || "   —"}`,
+    `💳 Paiement : ${card || "carte"}`,
+    sessionId ? `🔑 Session : ${sessionId}` : null,
+    subscriptionId ? `🔗 Abonnement : ${subscriptionId}` : null,
+    `📅 Date : ${fmtWhen(at)}`,
+    source ? `🧭 Source : ${source}` : null,
+  ].filter(Boolean);
+  return send(lines.join("\n"));
+}
+
+/** Renouvellement d'abonnement (facture Stripe payée automatiquement) */
+function notifyRenewal({ name, email, plan, cents, currency = "cad", subscriptionId, next }) {
+  return send(
+    [
+      `🔁 ABONNEMENT RENOUVELÉ · ${plan}`,
+      "━━━━━━━━━━━━━━━━",
+      `👤 Client : ${name || "—"}`,
+      `📧 Email : ${email || "—"}`,
+      `💰 Montant : ${money(cents)} ${String(currency || "cad").toUpperCase()}`,
+      subscriptionId ? `🔗 Abonnement : ${subscriptionId}` : null,
+      next ? `📅 Nouvelle échéance : ${fmtWhen(next)}` : null,
+    ].filter(Boolean).join("\n"),
+  );
 }
 
 // --- Démarrage ------------------------------------------------------------
@@ -267,4 +343,4 @@ function init(context) {
   console.log("[telegram] bot Telegram actif (polling toutes les 3 s)");
 }
 
-module.exports = { init, send, notifySale, notifySubscription, notifyPass, monthlyText };
+module.exports = { init, send, notifySale, notifySubscription, notifyPass, notifyPayment, notifyOrder, notifyRenewal, monthlyText };
