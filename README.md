@@ -345,14 +345,28 @@ Le bot pousse **chaque vente** en temps réel et répond aux commandes.
 | `/ventes` | Les 10 dernières ventes (date, client, produit, montant) |
 | `/aide` | Liste des commandes |
 
-### Alertes automatiques
-- 🛒 Vente boutique (`/checkout`)
-- 💳 Abonnement (`/stripe/subscribe`) avec le plan (Monthly/Quarterly/…)
+### Alertes automatiques — paiements détaillés
+Chaque paiement réel (Stripe) envoie **toutes les informations du client** :
+- ✅ **Paiement confirmé** : nom, email, user id, montant + devise, forfait,
+  marque + 4 derniers chiffres de la carte, session + abonnement Stripe,
+  date, source (page de confirmation / webhook / réconciliation), billets activés
+- 🛒 **Commande reçue** : client + articles détaillés (titre × qté — montant) + total
+- 🔁 **Renouvellement** : abonnement facturé automatiquement + nouvelle échéance
+- 🛒 Vente boutique (`/checkout`) · 💳 Abonnement (`/stripe/subscribe`) avec le plan
 - 🎁 Pass offert attribué depuis le panel admin
 - 🕘 Bilan quotidien à 20:00 UTC (`TELEGRAM_DIGEST_HOUR` pour changer)
+- 📅 Bilan mensuel le 1er du mois
+
+### Fiabilité des paiements — jamais de billet perdu
+Un paiement Stripe devient billet par **3 chemins idempotents** :
+1. `POST /stripe/confirm` — la page « Paiement confirmé » (4 tentatives automatiques)
+2. `POST /stripe/webhook` — webhook Stripe **signé** (HMAC vérifié sur le corps brut)
+3. `reconcileStripe()` — filet de sécurité au démarrage + toutes les 10 min :
+   récupère tout paiement `paid` jamais activé et crée les billets (+ notif Telegram)
 
 ### Endpoints
 - `GET /telegram/status` → `{ bot, linked }` — vérifie la config.
 
 Env vars Render : `TELEGRAM_BOT_TOKEN` (obligatoire), `TELEGRAM_CHAT_ID`
-(optionnel), `TELEGRAM_DIGEST_HOUR` (optionnel, défaut 20).
+(optionnel), `TELEGRAM_DIGEST_HOUR` (optionnel, défaut 20),
+`STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `APP_URL`, `STRIPE_CURRENCY`.
