@@ -1024,7 +1024,9 @@ function subInfo(u) {
     /Mensuel|Quarterly|Semi-Annual|Yearly|Trimestriel|Semestriel|Annuel/i.test(t.title || "");
   const cands = tickets.filter((t) => t.user_id === u.id && isSub(t));
   if (!cands.length) return null;
-  cands.sort((a, b) => String(b.valid_until || "").localeCompare(String(a.valid_until || "")));
+  // Priorité : vrai abonnement Stripe avec forfait explicite > Stripe > mock
+  const score = (t) => (t.plan ? 4 : 0) + (t.stripe_sub || t.stripe_session ? 2 : 0);
+  cands.sort((a, b) => (score(b) - score(a)) || String(b.valid_until || "").localeCompare(String(a.valid_until || "")));
   const t = cands[0];
   const days = Math.ceil((new Date(t.valid_until || 0).getTime() - now) / 86400000);
   const active = t.status === "active" && days > 0;
